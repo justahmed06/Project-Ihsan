@@ -140,10 +140,10 @@ export function DesignSystemBrowser() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground md:grid md:grid-cols-[260px_minmax(0,1fr)]">
+    <div className="min-h-screen overflow-x-clip bg-background text-foreground md:grid md:grid-cols-[260px_minmax(0,1fr)]">
       <aside className="border-b border-border bg-sidebar text-sidebar-foreground md:sticky md:top-0 md:flex md:h-screen md:flex-col md:border-b-0 md:border-r">
-        <div className="flex items-center justify-between gap-2 border-b border-sidebar-border px-5 py-5">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center justify-between gap-2 border-b border-sidebar-border px-4 py-4 md:px-5 md:py-5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
               <Ornament size={15} />
             </span>
@@ -155,7 +155,7 @@ export function DesignSystemBrowser() {
             </div>
           </div>
         </div>
-        <div className="p-4 pb-2">
+        <div className="p-3 pb-2 md:p-4 md:pb-2">
           <input
             type="search"
             value={query}
@@ -194,9 +194,9 @@ export function DesignSystemBrowser() {
         </details>
       </aside>
 
-      <main className="min-w-0 px-6 py-10 sm:px-10 lg:px-14">
+      <main className="min-w-0 px-4 py-6 sm:px-8 sm:py-10 lg:px-14">
         <div className="mx-auto max-w-5xl">
-          <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-8">
+          <header className="flex flex-col items-start justify-between gap-4 border-b border-border pb-6 sm:flex-row sm:pb-8">
             <div className="min-w-0 flex-1">
               {active.id === OVERVIEW_ENTRY.id ? (
                 <>

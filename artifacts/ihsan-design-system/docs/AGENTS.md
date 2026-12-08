@@ -20,12 +20,13 @@ on it and import its theme and components directly.
 - `docs/references/components/<component-slug>.md` — per-family build contracts
   citing exact source paths and APIs. Read the matching build contract before
   modifying any cataloged component.
-- `src/components/ui/` — source-backed Project Ihsan component library exported
-  as `./components/*` (Chunk 1 pilot: `section-header`, `status-badge`,
-  `empty-state`, `retention-strip`, `session-item`; Chunks 2–3 pending pilot
-  approval).
-- `src/lib/` (`cn`, `para-status`) and `src/hooks/` — exported as `./lib/*` and
-  `./hooks/*`.
+- `src/components/ui/` — complete source-backed Project Ihsan component library
+  (all 13 families) exported as `./components/ui/*`: `section-header`,
+  `status-badge`, `empty-state`, `retention-strip`, `session-item`, `para-tile`,
+  `private-note`, `demo-banner`, `sheet`, `alert-dialog`, `toast`, `toaster`,
+  `tooltip`, and `skeleton`.
+- `src/lib/` (`cn`, `para-status`) and `src/hooks/` (`use-mobile`, `use-toast`) —
+  exported as `./lib/*` and `./hooks/*`.
 
 ## Design guidelines captured from Project Ihsan
 

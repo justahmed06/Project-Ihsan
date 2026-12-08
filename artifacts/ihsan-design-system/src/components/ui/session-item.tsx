@@ -12,7 +12,7 @@ export interface SessionItemProps {
 export function SessionItem({ date, time, title, subtitle, mode }: SessionItemProps) {
   const d = parseISO(date);
   return (
-    <div className="flex items-center gap-3.5 rounded-2xl border border-border bg-card p-3.5 pr-4" data-testid="item-session">
+    <div className="flex w-full min-w-0 items-center gap-3.5 overflow-hidden rounded-2xl border border-border bg-card p-3.5 pr-4" data-testid="item-session">
       <div className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-secondary text-secondary-foreground">
         <div className="text-center leading-tight">
           <div className="text-xs font-semibold uppercase tracking-wider">{format(d, "MMM")}</div>

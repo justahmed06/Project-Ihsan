@@ -21,10 +21,12 @@ Tailwind v3 consumers keep their existing `@tailwind` directives and add
 
 ## Components and helpers
 
-Import every provided primitive, `cn`, and toast API directly from this package:
+Import every provided component, `cn`, Para status helpers, and toast API directly from this package:
 
 ```tsx
-import { Button } from "@workspace/ihsan-design-system/components/ui/button";
+import { SectionHeader } from "@workspace/ihsan-design-system/components/ui/section-header";
+import { StatusBadge } from "@workspace/ihsan-design-system/components/ui/status-badge";
+import { ParaTile } from "@workspace/ihsan-design-system/components/ui/para-tile";
 import { cn } from "@workspace/ihsan-design-system/lib/utils";
 import {
   toast,
@@ -42,9 +44,9 @@ local toast hook while rendering the packaged `Toaster`.
 ## Verify
 
 After wiring the workspace dependency, import and render
-`@workspace/ihsan-design-system/components/ui/button`. Run the app's typecheck
-and dev server. The import must resolve and the Button must use this package's
-theme before broader UI work begins.
+`@workspace/ihsan-design-system/components/ui/status-badge`. Run the app's
+typecheck and dev server. The import must resolve and `StatusBadge` must use
+this package's theme before broader UI work begins.
 
 ## Ongoing rules
 

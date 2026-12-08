@@ -3,6 +3,8 @@ import { StatusBadge } from "../components/ui/status-badge";
 import { RetentionStrip } from "../components/ui/retention-strip";
 import { SessionItem } from "../components/ui/session-item";
 import { EmptyState } from "../components/ui/empty-state";
+import { ParaTile } from "../components/ui/para-tile";
+import { PrivateNote } from "../components/ui/private-note";
 import { STATUS_ORDER, type ParaStatus } from "../lib/para-status";
 import { Guidelines } from "./parts";
 
@@ -87,18 +89,18 @@ export function OverviewPage() {
         </div>
       </section>
 
-      <section className="space-y-6 rounded-xl border border-border bg-card p-6 text-card-foreground">
+      <section className="space-y-6 rounded-xl border border-border bg-card p-4 text-card-foreground sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-accent-foreground">
-            Component pilot (5 of 13 families)
+            Component library (13 of 13 families)
           </h2>
           <span className="text-xs text-muted-foreground">
-            SectionHeader · StatusBadge · RetentionStrip · SessionItem · EmptyState
+            Browse every interactive story in the left navigation
           </span>
         </div>
 
         <div className="space-y-2 border-t border-border pt-5">
-          <p className="text-xs font-medium text-muted-foreground">1. SectionHeader &amp; Ornament</p>
+          <p className="text-xs font-medium text-muted-foreground">SectionHeader &amp; Ornament</p>
           <SectionHeader
             eyebrow="Strength map"
             title="Your thirty Paras"
@@ -108,7 +110,7 @@ export function OverviewPage() {
         </div>
 
         <div className="space-y-2 border-t border-border pt-5">
-          <p className="text-xs font-medium text-muted-foreground">2. StatusBadge &amp; StatusGlyph</p>
+          <p className="text-xs font-medium text-muted-foreground">StatusBadge &amp; StatusGlyph</p>
           <div className="flex flex-wrap gap-2">
             {STATUS_ORDER.map((status) => (
               <StatusBadge key={status} status={status} showArabic />
@@ -117,15 +119,32 @@ export function OverviewPage() {
         </div>
 
         <div className="space-y-2 border-t border-border pt-5">
-          <p className="text-xs font-medium text-muted-foreground">3. RetentionStrip</p>
+          <p className="text-xs font-medium text-muted-foreground">ParaTile</p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <ParaTile number={1} arabic="الم" transliteration="Alif Lam Mim" status="strong" />
+            <ParaTile number={4} arabic="لن تنالوا" transliteration="Lan Tanaloo" status="revise" />
+            <ParaTile number={8} arabic="ولو أننا" transliteration="Wa Lau Annana" status="weak" selected />
+            <ParaTile number={21} arabic="اتل ما أوحي" transliteration="Utlu Ma Oohi" status="unassessed" />
+          </div>
+        </div>
+
+        <div className="space-y-2 border-t border-border pt-5">
+          <p className="text-xs font-medium text-muted-foreground">RetentionStrip</p>
           <div className="rounded-2xl border border-border bg-background p-4">
             <RetentionStrip statuses={PILOT_SAMPLE_STATUSES} label="Thirty Paras retention" />
           </div>
         </div>
 
         <div className="space-y-2 border-t border-border pt-5">
-          <p className="text-xs font-medium text-muted-foreground">4. SessionItem</p>
-          <div className="grid gap-3 md:grid-cols-2">
+          <p className="text-xs font-medium text-muted-foreground">PrivateNote</p>
+          <PrivateNote label="Private note from your Qari" author="Qari Usman Tariq · 5 December 2026">
+            Qalqalah was soft in places; let it settle before moving on.
+          </PrivateNote>
+        </div>
+
+        <div className="space-y-2 border-t border-border pt-5">
+          <p className="text-xs font-medium text-muted-foreground">SessionItem</p>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <SessionItem
               date="2026-12-10"
               time="6:15"
@@ -144,7 +163,7 @@ export function OverviewPage() {
         </div>
 
         <div className="space-y-2 border-t border-border pt-5">
-          <p className="text-xs font-medium text-muted-foreground">5. EmptyState</p>
+          <p className="text-xs font-medium text-muted-foreground">EmptyState</p>
           <EmptyState
             title="No Paras match that filter"
             description="Try showing all thirty Paras to see your full strength map."

@@ -26,6 +26,30 @@ const SessionItemDemo = lazyPage(() =>
 const EmptyStateDemo = lazyPage(() =>
   import("./demos/empty-state").then(({ EmptyStateDemo }) => EmptyStateDemo),
 );
+const ParaTileDemo = lazyPage(() =>
+  import("./demos/para-tile").then(({ ParaTileDemo }) => ParaTileDemo),
+);
+const PrivateNoteDemo = lazyPage(() =>
+  import("./demos/private-note").then(({ PrivateNoteDemo }) => PrivateNoteDemo),
+);
+const DemoBannerDemo = lazyPage(() =>
+  import("./demos/demo-banner").then(({ DemoBannerDemo }) => DemoBannerDemo),
+);
+const SheetDemo = lazyPage(() =>
+  import("./demos/sheet").then(({ SheetDemo }) => SheetDemo),
+);
+const AlertDialogDemo = lazyPage(() =>
+  import("./demos/alert-dialog").then(({ AlertDialogDemo }) => AlertDialogDemo),
+);
+const ToastDemo = lazyPage(() =>
+  import("./demos/toast").then(({ ToastDemo }) => ToastDemo),
+);
+const TooltipDemo = lazyPage(() =>
+  import("./demos/tooltip").then(({ TooltipDemo }) => TooltipDemo),
+);
+const SkeletonDemo = lazyPage(() =>
+  import("./demos/skeleton").then(({ SkeletonDemo }) => SkeletonDemo),
+);
 
 export type PreviewEntry = {
   id: string;
@@ -48,7 +72,7 @@ export const DESIGN_SYSTEM = {
 export const OVERVIEW_ENTRY: PreviewEntry = {
   id: "overview",
   name: "Overview",
-  description: "Core palette and the 5-component pilot extracted from Project Ihsan.",
+  description: "Core palette and the 13-family component library extracted from Project Ihsan.",
   Page: OverviewPage,
 };
 
@@ -87,6 +111,29 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    name: "Overlays",
+    entries: [
+      {
+        id: "sheet",
+        name: "Sheet",
+        description: "Edge-aligned drawer for Para details and private teacher notes.",
+        Page: SheetDemo,
+      },
+      {
+        id: "alert-dialog",
+        name: "Alert dialog",
+        description: "Calm confirmation modal for consequential actions.",
+        Page: AlertDialogDemo,
+      },
+      {
+        id: "tooltip",
+        name: "Tooltip",
+        description: "Brief contextual labels for focused or hovered controls.",
+        Page: TooltipDemo,
+      },
+    ],
+  },
+  {
     name: "Data display",
     entries: [
       {
@@ -102,6 +149,12 @@ export const NAV_GROUPS: NavGroup[] = [
         Page: StatusBadgeDemo,
       },
       {
+        id: "para-tile",
+        name: "Para tile",
+        description: "Interactive full and compact Para cards with Arabic script and status.",
+        Page: ParaTileDemo,
+      },
+      {
         id: "retention-strip",
         name: "Retention strip",
         description: "30-segment Para distribution bar and legend — never a score.",
@@ -113,16 +166,40 @@ export const NAV_GROUPS: NavGroup[] = [
         description: "Private one-to-one sitting card with calendar tile and session mode.",
         Page: SessionItemDemo,
       },
+      {
+        id: "private-note",
+        name: "Private note",
+        description: "Confidential Qari guidance block with Muted Gold accent stripe.",
+        Page: PrivateNoteDemo,
+      },
     ],
   },
   {
     name: "Feedback",
     entries: [
       {
+        id: "demo-banner",
+        name: "Demo banner",
+        description: "Full-width prototype disclosure bar for fictional sample data.",
+        Page: DemoBannerDemo,
+      },
+      {
         id: "empty-state",
         name: "Empty state",
         description: "Calm dashed container with Ornament medallion for empty views.",
         Page: EmptyStateDemo,
+      },
+      {
+        id: "toast",
+        name: "Toast",
+        description: "Provider-backed transient confirmations and alerts.",
+        Page: ToastDemo,
+      },
+      {
+        id: "skeleton",
+        name: "Skeleton",
+        description: "Soft loading placeholders for cards and Para grids.",
+        Page: SkeletonDemo,
       },
     ],
   },
