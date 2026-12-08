@@ -38,6 +38,22 @@ export default function Welcome() {
               <StatusBadge key={s} status={s} showArabic />
             ))}
           </motion.div>
+          <motion.div {...rise(4)} className="mt-6 flex flex-wrap items-center gap-3">
+            <Link
+              href="/sign-up"
+              data-testid="link-hero-signup"
+              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-forest px-6 text-sm font-semibold text-ivory transition-opacity hover:opacity-95"
+            >
+              Create your account <ArrowRight className="h-4 w-4" aria-hidden />
+            </Link>
+            <Link
+              href="/sign-in"
+              data-testid="link-hero-signin"
+              className="inline-flex min-h-11 items-center rounded-full border border-[#D9D2BF] bg-card px-5 text-sm font-semibold text-forest transition-colors hover:bg-sage"
+            >
+              Sign in
+            </Link>
+          </motion.div>
         </div>
 
         <motion.div

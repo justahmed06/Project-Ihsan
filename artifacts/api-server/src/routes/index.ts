@@ -1,8 +1,13 @@
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
+import { createIhsanRouter, type IhsanRouterOptions } from "./ihsan";
 
-const router: IRouter = Router();
+export function createApiRouter(options: IhsanRouterOptions = {}): IRouter {
+  const router: IRouter = Router();
+  router.use(healthRouter);
+  router.use(createIhsanRouter(options));
+  return router;
+}
 
-router.use(healthRouter);
-
+const router: IRouter = createApiRouter();
 export default router;
