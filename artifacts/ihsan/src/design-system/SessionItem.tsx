@@ -1,0 +1,38 @@
+import { format, parseISO } from "date-fns";
+import { Lock, Video, MapPin } from "lucide-react";
+
+export interface SessionItemProps {
+  date: string;
+  time: string;
+  title: string;
+  subtitle: string;
+  mode: "Video call" | "In person";
+}
+
+export function SessionItem({ date, time, title, subtitle, mode }: SessionItemProps) {
+  const d = parseISO(date);
+  return (
+    <div className="flex items-center gap-4 rounded-2xl border bg-card p-3 pr-4" data-testid="item-session">
+      <div className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-sage text-forest">
+        <div className="text-center leading-tight">
+          <div className="text-[10px] font-semibold uppercase tracking-widest">{format(d, "MMM")}</div>
+          <div className="text-xl font-semibold tabular-nums">{format(d, "d")}</div>
+        </div>
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-semibold text-ink">{title}</p>
+        <p className="truncate text-sm text-muted-foreground">{subtitle}</p>
+        <p className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
+          <span>
+            {format(d, "EEEE")} · {time}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            {mode === "Video call" ? <Video className="h-3 w-3" aria-hidden /> : <MapPin className="h-3 w-3" aria-hidden />}
+            {mode}
+          </span>
+        </p>
+      </div>
+      <Lock className="h-4 w-4 shrink-0 text-gold" aria-label="Private one-to-one session" />
+    </div>
+  );
+}

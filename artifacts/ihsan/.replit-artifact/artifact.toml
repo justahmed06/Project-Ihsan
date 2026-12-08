@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Project Ihsan"
+description = "An interactive, mobile-first visual prototype and reusable design system for Project Ihsan — a human-led Quran revision platform connecting Huffaz with Qaris for lifelong Hifz retention, structured revision, and Ramadan preparation."
+version = "1.0.0"
+id = "artifacts/ihsan"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18913
+
+[services.development]
+run = "pnpm --filter @workspace/ihsan run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/ihsan", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/ihsan/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18913"
+BASE_PATH = "/"
