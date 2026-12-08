@@ -1,0 +1,19 @@
+kind = "design-system"
+previewPath = "/ihsan-design-system/"
+title = "Project Ihsan Design System"
+description = "Calm, human-led design system extracted from Project Ihsan (إحسان) for lifelong Hifz revision."
+version = "1.0.0"
+id = "artifacts/ihsan-design-system"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/ihsan-design-system/" ]
+localPort = 21930
+
+[services.development]
+run = "pnpm --filter @workspace/ihsan-design-system run dev"
+
+[services.env]
+PORT = "21930"
+BASE_PATH = "/ihsan-design-system/"
