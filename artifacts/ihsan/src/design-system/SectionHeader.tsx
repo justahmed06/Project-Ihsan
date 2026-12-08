@@ -31,19 +31,19 @@ export function SectionHeader({
     <div className={cn("flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between", className)}>
       <div className="min-w-0">
         {eyebrow && (
-          <p className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8A7445]">
+          <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-gold-text">
             <Ornament size={12} /> {eyebrow}
           </p>
         )}
         <h2 className="flex flex-wrap items-baseline gap-x-3 text-xl font-semibold tracking-tight text-forest md:text-2xl">
           {title}
           {arabic && (
-            <span lang="ar" className="font-arabic text-lg font-normal text-[#8A7445]">
+            <span lang="ar" className="font-arabic text-lg font-medium text-gold-text">
               {arabic}
             </span>
           )}
         </h2>
-        {description && <p className="mt-1 max-w-xl text-sm text-muted-foreground">{description}</p>}
+        {description && <p className="mt-1.5 max-w-xl text-sm font-medium leading-relaxed text-muted-foreground">{description}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>

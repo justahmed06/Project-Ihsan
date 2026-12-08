@@ -49,7 +49,7 @@ export function StatusBadge({
       <StatusGlyph status={status} size={10} />
       {m.label}
       {showArabic && (
-        <span lang="ar" className="font-arabic font-normal opacity-80">
+        <span lang="ar" className="font-arabic font-medium">
           · {m.arabic}
         </span>
       )}

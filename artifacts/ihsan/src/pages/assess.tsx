@@ -14,8 +14,9 @@ import { statusesOf, useIhsan, type Student } from "@/state/ihsan-store";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
-const field = "w-full rounded-2xl border border-[#E3DFD3] bg-card p-3.5 text-[15px] placeholder:text-muted-foreground/70 focus:border-gold focus:outline-none";
-const lbl = "mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8A7445]";
+const field =
+  "w-full rounded-2xl border border-[#D8D2C3] bg-card p-3.5 text-[15px] text-ink placeholder:text-muted-foreground focus-visible:border-forest focus-visible:ring-2 focus-visible:ring-forest/25 focus-visible:outline-none";
+const lbl = "mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-gold-text";
 
 function Editor({ student, para }: { student: Student; para: number }) {
   const { updatePara, assign, sessions } = useIhsan();
@@ -32,6 +33,15 @@ function Editor({ student, para }: { student: Student; para: number }) {
   const [sessionId, setSessionId] = useState(student.assignment?.sessionId ?? mySessions[0]?.id ?? "");
   const [note, setNote] = useState(student.assignment?.para === para ? student.assignment.note : "");
   const [saved, setSaved] = useState(false);
+
+  const isDirty =
+    status !== rec.status ||
+    tajwid.trim() !== rec.feedback.tajwid.trim() ||
+    fluency.trim() !== rec.feedback.fluency.trim() ||
+    mut.trim() !== rec.feedback.mutashabihat.trim() ||
+    focus.trim() !== rec.focus.trim() ||
+    portion.trim() !== (student.assignment?.para === para ? student.assignment.portion.trim() : "") ||
+    note.trim() !== (student.assignment?.para === para ? student.assignment.note.trim() : "");
 
   const save = () => {
     const today = format(new Date(), "yyyy-MM-dd");
@@ -51,18 +61,35 @@ function Editor({ student, para }: { student: Student; para: number }) {
   };
 
   return (
-    <motion.div key={`${student.id}-${para}`} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35 }} className="rounded-3xl border bg-card p-5 md:p-7" data-testid="panel-editor">
-      <div className="flex items-start justify-between gap-4">
-        <div>
+    <motion.div
+      key={`${student.id}-${para}`}
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3 }}
+      className="rounded-3xl border bg-card p-5 md:p-7"
+      data-testid="panel-editor"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
           <p className={lbl}>Para {para}</p>
           <h3 className="text-2xl font-semibold text-forest">{info.name}</h3>
-          <p className="text-sm text-muted-foreground">{info.range}</p>
+          <p className="text-sm font-medium text-muted-foreground">{info.range}</p>
         </div>
-        <span lang="ar" className="font-arabic text-3xl text-forest">
-          {info.arabic}
-        </span>
+        <div className="flex items-center gap-4">
+          <span lang="ar" className="font-arabic text-3xl text-forest">
+            {info.arabic}
+          </span>
+          <button
+            type="button"
+            onClick={save}
+            data-testid="button-save-assessment-top"
+            className="hidden min-h-11 items-center gap-2 rounded-full bg-forest px-4 text-sm font-semibold text-ivory transition-transform hover:bg-forest/90 active:scale-[0.98] sm:inline-flex"
+          >
+            <Lock className="h-3.5 w-3.5 text-gold" aria-hidden /> Save
+          </button>
+        </div>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">
+      <p className="mt-2 text-xs font-medium text-muted-foreground">
         {rec.lastHeard ? `Last heard ${format(parseISO(rec.lastHeard), "d MMMM yyyy")}` : "Not yet heard"}
       </p>
 
@@ -137,13 +164,33 @@ function Editor({ student, para }: { student: Student; para: number }) {
         </div>
       </div>
 
-      <div className="mt-6 flex flex-wrap items-center gap-4">
-        <button type="button" onClick={save} data-testid="button-save-assessment" className="inline-flex min-h-12 items-center gap-2 rounded-full bg-forest px-6 text-sm font-semibold text-ivory transition-transform active:scale-[0.98]">
-          <Lock className="h-4 w-4 text-gold" aria-hidden /> Save privately
-        </button>
+      <div className="sticky bottom-[68px] z-20 -mx-5 mt-6 flex flex-wrap items-center justify-between gap-3 rounded-b-3xl border-t border-[#E3DFD3] bg-card/95 px-5 py-4 backdrop-blur md:-mx-7 md:px-7 lg:bottom-0">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={save}
+            data-testid="button-save-assessment"
+            className="inline-flex min-h-12 items-center gap-2 rounded-full bg-forest px-6 text-sm font-semibold text-ivory transition-transform hover:bg-forest/90 active:scale-[0.98]"
+          >
+            <Lock className="h-4 w-4 text-gold" aria-hidden /> Save privately
+          </button>
+          {isDirty && !saved && (
+            <span className="text-xs font-semibold text-gold-text" data-testid="status-unsaved">
+              Unsaved changes
+            </span>
+          )}
+        </div>
         <AnimatePresence>
           {saved && (
-            <motion.p role="status" initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} className="flex items-center gap-1.5 text-sm font-medium text-forest" data-testid="status-saved">
+            <motion.p
+              role="status"
+              aria-live="polite"
+              initial={{ opacity: 0, x: -6 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0 }}
+              className="flex items-center gap-1.5 text-sm font-semibold text-forest"
+              data-testid="status-saved"
+            >
               <CheckCircle2 className="h-4 w-4" aria-hidden /> Saved · now on {student.name.split(" ")[0]}'s map
             </motion.p>
           )}
@@ -164,12 +211,12 @@ export default function Assess() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-8 md:px-8 md:pt-12">
-      <Link href="/qari" className="mb-4 inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-forest" data-testid="link-back-circle">
+      <Link href="/qari" className="mb-4 inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-forest" data-testid="link-back-circle">
         <ArrowLeft className="h-4 w-4" aria-hidden /> Circle
       </Link>
       <SectionHeader eyebrow="Assessment workspace" title="Listen, then guide" arabic="الاستماع" description="Classifications and notes are private between you and the Hafiz. Saving updates their strength map and roadmap live." />
 
-      <div role="radiogroup" aria-label="Choose a student" className="-mx-4 mt-6 flex gap-2 overflow-x-auto px-4 pb-1">
+      <div role="radiogroup" aria-label="Choose a student" className="mt-6 flex flex-wrap gap-2">
         {students.map((s) => (
           <button
             key={s.id}
@@ -179,11 +226,11 @@ export default function Assess() {
             onClick={() => setLocation(`/qari/assess/${s.id}`)}
             data-testid={`button-student-${s.id}`}
             className={cn(
-              "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border py-1 pl-1 pr-4 text-sm font-medium transition-colors",
-              student?.id === s.id ? "border-forest bg-forest text-ivory" : "border-[#E3DFD3] bg-card hover:bg-sage",
+              "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border py-1 pl-1 pr-4 text-sm font-semibold transition-colors",
+              student?.id === s.id ? "border-forest bg-forest text-ivory" : "border-[#E3DFD3] bg-card text-ink hover:bg-sage",
             )}
           >
-            <span className={cn("grid h-8 w-8 place-items-center rounded-full text-xs font-semibold", student?.id === s.id ? "bg-ivory/15" : "bg-sage text-forest")}>{s.initials}</span>
+            <span className={cn("grid h-8 w-8 place-items-center rounded-full text-xs font-semibold", student?.id === s.id ? "bg-ivory/15 text-ivory" : "bg-sage text-forest")}>{s.initials}</span>
             {s.name}
           </button>
         ))}
@@ -192,13 +239,13 @@ export default function Assess() {
       {!student ? (
         <EmptyState className="mt-8" title="Choose a Hafiz to begin" description="Select a student above to open their thirty Paras and record what you heard." />
       ) : (
-        <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_1.25fr]">
-          <div>
+        <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1fr_1.25fr]">
+          <div className="lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:pr-1">
             <div className="rounded-3xl border bg-card p-4">
               <RetentionStrip statuses={statusesOf(student)} label={`${student.name} retention`} />
             </div>
             <p className={cn(lbl, "mt-5")}>Select a Para</p>
-            <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-6 lg:grid-cols-5">
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-5">
               {PARAS.map((p) => (
                 <ParaTile key={p.number} compact number={p.number} arabic={p.arabic} transliteration={p.name} status={student.paras[p.number].status} selected={para === p.number} onClick={() => setPara(p.number)} />
               ))}

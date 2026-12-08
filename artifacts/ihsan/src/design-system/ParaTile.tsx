@@ -28,28 +28,28 @@ export function ParaTile({ number, arabic, transliteration, status, selected, co
       data-testid={`tile-para-${number}`}
       className={cn(
         "group relative flex w-full flex-col items-stretch overflow-hidden rounded-2xl border text-left transition-colors",
-        compact ? "min-h-[64px] p-2" : "min-h-[112px] p-3",
+        compact ? "min-h-[68px] p-2.5" : "min-h-[116px] p-3",
         status === "unassessed" ? "border-dashed bg-card" : "",
-        selected && "ring-2 ring-[#B69A60] ring-offset-2 ring-offset-background",
+        selected && "ring-2 ring-forest ring-offset-2 ring-offset-background",
       )}
-      style={{ background: status === "unassessed" ? undefined : m.tint, borderColor: m.line }}
+      style={{ background: status === "unassessed" ? undefined : m.tint, borderColor: selected ? "#183E35" : m.line }}
     >
       <div className="flex items-start justify-between">
         <span className={cn("font-semibold tabular-nums", compact ? "text-sm" : "text-lg")} style={{ color: m.ink }}>
           {number}
         </span>
-        <StatusGlyph status={status} size={compact ? 10 : 12} />
+        <StatusGlyph status={status} size={compact ? 11 : 12} />
       </div>
       <span
         lang="ar"
         dir="rtl"
-        className={cn("font-arabic mt-auto block truncate text-right text-ink", compact ? "text-sm" : "text-xl")}
+        className={cn("font-arabic mt-auto block truncate text-right font-medium text-ink", compact ? "text-base" : "text-xl")}
       >
         {arabic}
       </span>
       {!compact && (
-        <span className="mt-0.5 flex items-center justify-between gap-1 text-[11px]">
-          <span className="truncate text-muted-foreground">{transliteration}</span>
+        <span className="mt-1 flex items-center justify-between gap-1.5 text-xs">
+          <span className="truncate font-medium text-muted-foreground">{transliteration}</span>
           <span className="shrink-0 font-semibold" style={{ color: m.ink }}>
             {m.label}
           </span>

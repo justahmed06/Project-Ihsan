@@ -38,27 +38,27 @@ export default function DesignSystem() {
 
       <Block id="colour">
         <h3 className="text-lg font-semibold text-forest">Core palette</h3>
-        <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-5">
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-5">
           {palette.map((c) => (
             <div key={c.hex} className="overflow-hidden rounded-2xl border bg-card" data-testid={`swatch-${c.name.toLowerCase().replace(" ", "-")}`}>
               <div className="h-24 border-b" style={{ background: c.hex }} />
               <div className="p-3">
                 <p className="font-semibold text-ink">{c.name}</p>
-                <p className="font-mono text-xs text-muted-foreground">{c.hex} · {c.token}</p>
-                <p className="mt-1 text-xs text-ink/70">{c.role}</p>
+                <p className="font-mono text-xs font-medium text-muted-foreground">{c.hex} · {c.token}</p>
+                <p className="mt-1 text-xs font-medium leading-relaxed text-ink">{c.role}</p>
               </div>
             </div>
           ))}
         </div>
-        <h4 className="mt-8 text-sm font-semibold text-forest">Derived surfaces</h4>
-        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-6">
+        <h4 className="mt-8 text-sm font-semibold text-forest">Derived surfaces & accessible text tokens</h4>
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {derived.map((c) => (
-            <div key={c.hex} className="flex items-center gap-3 rounded-xl border bg-card p-2">
+            <div key={c.hex} className="flex items-center gap-3 rounded-xl border bg-card p-3">
               <span className="h-10 w-10 shrink-0 rounded-lg border" style={{ background: c.hex }} />
               <span className="min-w-0 text-xs">
-                <span className="block font-semibold">{c.name}</span>
-                <span className="block font-mono text-muted-foreground">{c.hex}</span>
-                <span className="block text-ink/60">{c.role}</span>
+                <span className="block font-semibold text-ink">{c.name}</span>
+                <span className="block font-mono font-medium text-muted-foreground">{c.hex}</span>
+                <span className="block font-medium text-muted-foreground">{c.role}</span>
               </span>
             </div>
           ))}
@@ -72,7 +72,7 @@ export default function DesignSystem() {
           <div className="space-y-4">
             {typeScale.map((t) => (
               <div key={t.name} className="border-b border-dashed border-[#E3DFD3] pb-3">
-                <p className="text-[11px] text-muted-foreground">{t.name} · {t.spec}</p>
+                <p className="text-xs font-medium text-muted-foreground">{t.name} · {t.spec}</p>
                 <p className={`${t.cls} text-forest`}>{t.sample}</p>
               </div>
             ))}
@@ -80,7 +80,7 @@ export default function DesignSystem() {
           <div className="space-y-4">
             {arabicScale.map((t) => (
               <div key={t.name} className="border-b border-dashed border-[#E3DFD3] pb-3 text-right">
-                <p className="text-left text-[11px] text-muted-foreground">{t.name} · {t.spec}</p>
+                <p className="text-left text-xs font-medium text-muted-foreground">{t.name} · {t.spec}</p>
                 <p lang="ar" dir="rtl" className={`font-arabic ${t.cls} text-forest`}>{t.sample}</p>
               </div>
             ))}
@@ -95,8 +95,8 @@ export default function DesignSystem() {
             <div className="mt-4 space-y-2">
               {spacing.map((s) => (
                 <div key={s} className="flex items-center gap-3 text-xs">
-                  <span className="w-10 font-mono text-muted-foreground">{s}</span>
-                  <span className="h-3 rounded-sm bg-gold/70" style={{ width: s * 3 }} />
+                  <span className="w-10 shrink-0 font-mono font-medium text-muted-foreground">{s}</span>
+                  <span className="h-3 max-w-full rounded-sm bg-gold/70" style={{ width: s * 3 }} />
                 </div>
               ))}
             </div>
@@ -121,8 +121,8 @@ export default function DesignSystem() {
           {STATUS_ORDER.map((s) => (
             <div key={s} className="rounded-2xl border bg-card p-4">
               <StatusBadge status={s} showArabic />
-              <p className="mt-3 text-sm text-ink/75">{statusMeta[s].hint}.</p>
-              <p className="mt-2 font-mono text-[11px] text-muted-foreground">ink {statusMeta[s].ink} · tint {statusMeta[s].tint}</p>
+              <p className="mt-3 text-sm text-ink">{statusMeta[s].hint}.</p>
+              <p className="mt-2 font-mono text-xs font-medium text-muted-foreground">ink {statusMeta[s].ink} · tint {statusMeta[s].tint}</p>
             </div>
           ))}
         </div>
@@ -136,20 +136,20 @@ export default function DesignSystem() {
         <h3 className="text-lg font-semibold text-forest">Components</h3>
         <div className="mt-5 grid gap-8 lg:grid-cols-2">
           <div>
-            <p className="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-[#8A7445]">ParaTile · default & compact</p>
+            <p className="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-gold-text">ParaTile · default & compact</p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {[29, 8, 20, 22].map((n, i) => (
                 <ParaTile key={n} number={n} arabic={PARAS[n - 1].arabic} transliteration={PARAS[n - 1].name} status={STATUS_ORDER[i]} />
               ))}
             </div>
-            <div className="mt-3 grid grid-cols-5 gap-1.5">
+            <div className="mt-3 grid grid-cols-3 gap-1.5 sm:grid-cols-5">
               {[1, 2, 3, 4, 5].map((n, i) => (
                 <ParaTile key={n} compact number={n} arabic={PARAS[n - 1].arabic} transliteration={PARAS[n - 1].name} status={STATUS_ORDER[i % 4]} selected={i === 1} />
               ))}
             </div>
           </div>
           <div className="space-y-4">
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#8A7445]">SessionItem · PrivateNote · Ornament</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-gold-text">SessionItem · PrivateNote · Ornament</p>
             <SessionItem date={new Date().toISOString().slice(0, 10)} time="After Fajr · 6:15" title="With Qari Usman Tariq" subtitle="Para 8 · Al-A'raf 1–58" mode="Video call" />
             <PrivateNote label="Tajwid" author="Qari Usman Tariq">Let the ghunnah breathe a little longer on noon mushaddad.</PrivateNote>
             <div className="flex items-center gap-3 text-forest"><Ornament size={28} /><span className="text-sm">Single ornament — eight-point star</span></div>

@@ -19,7 +19,7 @@ export function RetentionStrip({ statuses, label }: { statuses: ParaStatus[]; la
           />
         ))}
       </div>
-      <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      <ul className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1.5 text-xs font-medium text-muted-foreground">
         {counts.map(({ s, n }) => (
           <li key={s} className="inline-flex items-center gap-1.5">
             <StatusGlyph status={s} size={10} />

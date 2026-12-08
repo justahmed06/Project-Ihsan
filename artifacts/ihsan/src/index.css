@@ -62,10 +62,12 @@
   --font-arabic: var(--app-font-arabic);
   --color-forest: #183E35;
   --color-gold: #B69A60;
+  --color-gold-text: #6B5426;
+  --color-gold-on-dark: #E4CE9B;
   --color-ivory: #F7F5EF;
   --color-sage: #DDE7DF;
   --color-ink: #242B28;
-  --color-clay: #9A5B45;
+  --color-clay: #7C4330;
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -129,18 +131,18 @@
 
   --muted: 45 24% 91%;
 
-  --muted-foreground: 150 6% 38%;
+  --muted-foreground: 152 8% 32%;
 
   --accent: 40 40% 90%;
 
-  --accent-foreground: 36 34% 28%;
+  --accent-foreground: 40 48% 28%;
 
-  --destructive: 16 38% 44%;
+  --destructive: 16 44% 34%;
 
   --destructive-foreground: 45 33% 95%;
 
-  --input: 44 18% 80%;
-  --ring: 40 36% 54%;
+  --input: 44 18% 76%;
+  --ring: 166 44% 17%;
   --chart-1: 166 44% 17%;
   --chart-2: 40 36% 54%;
   --chart-3: 16 38% 44%;
@@ -441,8 +443,15 @@
 }
 
 @layer base {
-  html { -webkit-tap-highlight-color: transparent; }
-  body { font-feature-settings: "ss01"; line-height: 1.6; }
+  html {
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
+  }
+  body {
+    font-feature-settings: "ss01";
+    line-height: 1.6;
+    overflow-x: clip;
+  }
   body::before {
     content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .35;
     background-image: radial-gradient(hsl(40 36% 54% / .10) 1px, transparent 1px);
@@ -450,6 +459,14 @@
   }
   #root { position: relative; z-index: 1; }
   .font-arabic, [lang="ar"] { font-family: var(--app-font-arabic); line-height: 1.9; }
-  :focus-visible { outline: 2px solid #B69A60; outline-offset: 3px; border-radius: 10px; }
+  :focus-visible {
+    outline: 2.5px solid #183E35;
+    outline-offset: 3px;
+    border-radius: 10px;
+  }
+  .bg-forest:focus-visible,
+  .bg-forest :focus-visible {
+    outline-color: #F7F5EF;
+  }
   ::selection { background: #DDE7DF; color: #183E35; }
 }

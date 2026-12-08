@@ -80,16 +80,22 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [loc] = useLocation();
   return (
     <div className="flex min-h-[100dvh] flex-col">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-forest focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-ivory"
+      >
+        Skip to main content
+      </a>
       <DemoBanner />
-      <header className="sticky top-0 z-40 border-b border-[#E3DFD3] bg-ivory/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 md:px-8">
-          <Link href="/" className="flex items-center gap-2.5" data-testid="link-logo" aria-label="Project Ihsan home">
+      <header className="sticky top-0 z-40 border-b border-[#E3DFD3] bg-ivory/95 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 md:px-8">
+          <Link href="/" className="flex shrink-0 items-center gap-2.5" data-testid="link-logo" aria-label="Project Ihsan home">
             <span className="grid h-9 w-9 place-items-center rounded-xl bg-forest">
               <Ornament size={18} />
             </span>
             <span className="leading-none">
               <span className="block text-sm font-semibold tracking-tight text-forest">Project Ihsan</span>
-              <span lang="ar" className="font-arabic block text-sm text-[#8A7445]">
+              <span lang="ar" className="font-arabic block text-sm font-medium text-gold-text">
                 إحسان
               </span>
             </span>
@@ -98,7 +104,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {NAV.slice(1).map((n, i) => (
               <span key={n.href} className="flex items-center">
                 {(i === 0 || i === 2 || i === 4) && (
-                  <span className="mx-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                  <span className="mx-2 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                     {n.group || "Guide"}
                   </span>
                 )}
@@ -107,8 +113,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                   data-testid={`link-nav-${n.short.toLowerCase()}`}
                   aria-current={isActive(loc, n.href) ? "page" : undefined}
                   className={cn(
-                    "rounded-full px-3 py-2 text-sm font-medium transition-colors",
-                    isActive(loc, n.href) ? "bg-forest text-ivory" : "text-ink/75 hover:bg-sage hover:text-forest",
+                    "rounded-full px-3 py-2 text-sm font-semibold transition-colors",
+                    isActive(loc, n.href) ? "bg-forest text-ivory" : "text-ink hover:bg-sage hover:text-forest",
                   )}
                 >
                   {n.label}
@@ -116,15 +122,15 @@ export function AppShell({ children }: { children: ReactNode }) {
               </span>
             ))}
           </nav>
-          <div className="ml-auto lg:ml-3">
+          <div className="ml-auto shrink-0 lg:ml-3">
             <ResetDemo compact={false} />
           </div>
         </div>
       </header>
 
-      <main className="relative flex-1 pb-28 lg:pb-16">{children}</main>
+      <main id="main-content" className="relative flex-1 pb-28 lg:pb-16">{children}</main>
 
-      <footer className="hidden border-t border-[#E3DFD3] py-6 text-center text-xs text-muted-foreground lg:block">
+      <footer className="hidden border-t border-[#E3DFD3] py-6 text-center text-xs font-medium text-muted-foreground lg:block">
         <BookOpen className="mx-auto mb-2 h-4 w-4 text-gold" aria-hidden />
         A private, human-led circle. No scores, no rankings, no streaks.
       </footer>
@@ -144,17 +150,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                   data-testid={`link-mobile-${n.short.toLowerCase()}`}
                   aria-current={active ? "page" : undefined}
                   aria-label={n.group ? `${n.group}: ${n.label}` : n.label}
-                  className="flex min-h-[60px] flex-col items-center justify-center gap-1 text-[10px] font-semibold"
+                  className="flex min-h-[60px] flex-col items-center justify-center gap-1 px-0.5 text-[11px] font-semibold"
                 >
                   <span
                     className={cn(
-                      "grid h-7 w-11 place-items-center rounded-full transition-colors",
-                      active ? "bg-forest text-ivory" : "text-ink/60",
+                      "grid h-7 w-10 place-items-center rounded-full transition-colors",
+                      active ? "bg-forest text-ivory" : "text-muted-foreground",
                     )}
                   >
                     <Icon className="h-4 w-4" aria-hidden />
                   </span>
-                  <span className={active ? "text-forest" : "text-ink/60"}>{n.short}</span>
+                  <span className={cn("truncate max-w-full", active ? "text-forest" : "text-muted-foreground")}>{n.short}</span>
                 </Link>
               </li>
             );

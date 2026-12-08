@@ -42,13 +42,13 @@ export default function Roadmap() {
 
       {me.assignment && (
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mt-6 rounded-3xl bg-forest p-5 text-ivory md:p-7" data-testid="card-assignment">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-gold">From your Qari · next portion</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-gold-on-dark">From your Qari · next portion</p>
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            <p className="text-xl font-semibold md:text-2xl">{me.assignment.portion}</p>
+            <p className="text-xl font-semibold text-ivory md:text-2xl">{me.assignment.portion}</p>
             <StatusBadge status={me.paras[me.assignment.para].status} />
           </div>
-          {me.assignment.note && <p className="mt-3 max-w-2xl text-sm text-ivory/80">"{me.assignment.note}"</p>}
-          <p className="mt-3 text-xs text-ivory/60">Assigned {format(parseISO(me.assignment.assignedAt), "d MMMM")} by {QARI_NAME}</p>
+          {me.assignment.note && <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ivory/90">"{me.assignment.note}"</p>}
+          <p className="mt-3 text-xs font-medium text-ivory/85">Assigned {format(parseISO(me.assignment.assignedAt), "d MMMM")} by {QARI_NAME}</p>
         </motion.div>
       )}
 
@@ -104,8 +104,8 @@ export default function Roadmap() {
                             </AnimatePresence>
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block text-xs font-semibold uppercase tracking-[0.12em] text-[#8A7445]">{r.day}</span>
-                            <span className={cn("block font-medium", r.prepared ? "text-forest" : "text-ink")}>
+                            <span className="block text-xs font-semibold uppercase tracking-[0.12em] text-gold-text">{r.day}</span>
+                            <span className={cn("block font-semibold", r.prepared ? "text-forest" : "text-ink")}>
                               Para {r.para} · {r.portion}
                             </span>
                           </span>
@@ -127,11 +127,11 @@ export default function Roadmap() {
               <h3 id="ramadan" className="text-lg font-semibold text-forest">
                 Toward Ramadan
               </h3>
-              <span lang="ar" className="font-arabic text-lg text-[#8A7445]">
+              <span lang="ar" className="font-arabic text-lg font-medium text-gold-text">
                 رمضان
               </span>
             </div>
-            <p className="mt-1 text-sm text-ink/75">
+            <p className="mt-1.5 text-sm leading-relaxed text-ink">
               Roughly {weeks} weeks remain. The pace is set so Taraweeh arrives as a meeting, not a test.
             </p>
             <ol className="mt-6 grid gap-4 sm:grid-cols-4">
@@ -149,11 +149,11 @@ export default function Roadmap() {
                     />
                     <span className="h-px flex-1 bg-[#DCC9A0]" aria-hidden />
                   </div>
-                  <p className={cn("mt-2 text-sm font-semibold", i === phase ? "text-forest" : "text-ink/70")}>
+                  <p className={cn("mt-2 text-sm font-semibold", i === phase ? "text-forest" : "text-ink")}>
                     {ph.title}
-                    {i === phase && <span className="ml-2 text-[10px] uppercase tracking-widest text-[#8A7445]">Now</span>}
+                    {i === phase && <span className="ml-2 text-xs font-semibold uppercase tracking-wider text-gold-text">Now</span>}
                   </p>
-                  <p className="text-xs text-muted-foreground">{ph.body}</p>
+                  <p className="mt-0.5 text-xs font-medium leading-relaxed text-muted-foreground">{ph.body}</p>
                 </li>
               ))}
             </ol>
@@ -189,7 +189,7 @@ export default function Roadmap() {
               onChange={(e) => setText(e.target.value)}
               rows={4}
               placeholder="The end of An-Nahl felt steadier today..."
-              className="mt-3 w-full resize-none rounded-2xl border border-[#E3DFD3] bg-card p-4 text-[15px] placeholder:text-muted-foreground/70 focus:border-gold focus:outline-none"
+              className="mt-3 w-full resize-none rounded-2xl border border-[#D8D2C3] bg-card p-4 text-[15px] placeholder:text-muted-foreground focus-visible:border-forest focus-visible:ring-2 focus-visible:ring-forest/25 focus-visible:outline-none"
             />
             <button
               type="button"

@@ -36,36 +36,36 @@ export default function HafizDashboard() {
   return (
     <div className="mx-auto max-w-6xl px-4 pt-8 md:px-8 md:pt-12">
       <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-        <p className="text-sm text-muted-foreground">Assalamu alaikum,</p>
+        <p className="text-sm font-medium text-muted-foreground">Assalamu alaikum,</p>
         <h1 className="text-3xl font-semibold tracking-tight text-forest md:text-4xl" data-testid="text-hafiz-name">
           {me.name}
         </h1>
-        <p className="mt-1 text-sm text-ink/70">
+        <p className="mt-1 text-sm font-medium text-muted-foreground">
           Mentored privately by <span className="font-semibold text-forest">{QARI_NAME}</span> since {me.since}
         </p>
       </motion.section>
 
       <div className="mt-8 grid gap-4 lg:grid-cols-[1.6fr_1fr]">
         <div className="rounded-3xl border bg-card p-5 md:p-6">
-          <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#8A7445]">Your thirty Paras, as last heard</p>
+          <p className="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-gold-text">Your thirty Paras, as last heard</p>
           <RetentionStrip statuses={statuses} label="Para retention overview" />
-          <p className="mt-4 text-xs text-muted-foreground">
+          <p className="mt-4 text-xs font-medium leading-relaxed text-muted-foreground">
             A picture of where to give attention — not a grade. Classifications change only after your Qari listens.
           </p>
         </div>
         {next && (
           <div className="flex flex-col gap-3 rounded-3xl bg-forest p-5 text-ivory md:p-6">
-            <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-gold">
-              <CalendarDays className="h-3.5 w-3.5" aria-hidden /> Next sitting with your Qari
+            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-gold-on-dark">
+              <CalendarDays className="h-3.5 w-3.5 text-gold" aria-hidden /> Next sitting with your Qari
             </p>
-            <p className="text-xl font-semibold">{format(parseISO(next.date), "EEEE d MMMM")}</p>
-            <p className="text-sm text-ivory/75">
+            <p className="text-xl font-semibold text-ivory">{format(parseISO(next.date), "EEEE d MMMM")}</p>
+            <p className="text-sm font-medium text-ivory/90">
               {next.time} · {next.portion}
             </p>
             <Link
               href="/hafiz/roadmap"
               data-testid="link-roadmap"
-              className="mt-auto inline-flex min-h-11 items-center gap-2 self-start rounded-full bg-ivory px-4 text-sm font-semibold text-forest"
+              className="mt-auto inline-flex min-h-11 items-center gap-2 self-start rounded-full bg-ivory px-4 text-sm font-semibold text-forest transition-colors hover:bg-sage"
             >
               This week's roadmap <ArrowRight className="h-4 w-4" aria-hidden />
             </Link>
@@ -75,7 +75,7 @@ export default function HafizDashboard() {
 
       <section className="mt-12" aria-labelledby="map-title">
         <SectionHeader eyebrow="Strength map" title="Thirty Paras" arabic="ثلاثون جزءًا" description="Tap any Para to read your Qari's private notes and revision focus." />
-        <div role="group" aria-label="Filter by classification" className="-mx-4 mt-5 flex gap-2 overflow-x-auto px-4 pb-1">
+        <div role="group" aria-label="Filter by classification" className="mt-5 flex flex-wrap gap-2">
           {(["all", ...STATUS_ORDER] as const).map((f) => {
             const n = f === "all" ? 30 : statuses.filter((s) => s === f).length;
             const active = filter === f;
@@ -87,13 +87,13 @@ export default function HafizDashboard() {
                 aria-pressed={active}
                 data-testid={`filter-${f}`}
                 className={cn(
-                  "inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors",
+                  "inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition-colors",
                   active ? "border-forest bg-forest text-ivory" : "border-[#E3DFD3] bg-card text-ink hover:bg-sage",
                 )}
               >
                 {f !== "all" && <StatusGlyph status={f} size={10} />}
                 {f === "all" ? "All" : statusMeta[f].label}
-                <span className={cn("tabular-nums text-xs", active ? "text-ivory/70" : "text-muted-foreground")}>{n}</span>
+                <span className={cn("tabular-nums text-xs font-semibold", active ? "text-ivory/85" : "text-muted-foreground")}>{n}</span>
               </button>
             );
           })}
@@ -142,22 +142,22 @@ export default function HafizDashboard() {
           {rec && info && (
             <>
               <SheetHeader className="text-left">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#8A7445]">Para {info.number}</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-gold-text">Para {info.number}</p>
                 <SheetTitle className="flex items-baseline justify-between gap-3 text-2xl text-forest">
                   {info.name}
                   <span lang="ar" className="font-arabic text-3xl font-normal">
                     {info.arabic}
                   </span>
                 </SheetTitle>
-                <SheetDescription>{info.range}</SheetDescription>
+                <SheetDescription className="font-medium text-muted-foreground">{info.range}</SheetDescription>
               </SheetHeader>
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 <StatusBadge status={rec.status} showArabic />
-                <span className="text-xs text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">
                   {rec.lastHeard ? `Last heard ${format(parseISO(rec.lastHeard), "d MMMM yyyy")}` : "Not yet heard"}
                 </span>
               </div>
-              <p className="mt-2 text-sm text-ink/70">{statusMeta[rec.status].hint}.</p>
+              <p className="mt-2 text-sm font-medium text-muted-foreground">{statusMeta[rec.status].hint}.</p>
 
               {rec.status === "unassessed" ? (
                 <EmptyState className="mt-6 py-8" title="Awaiting a first listening" description="Your Qari will hear this Para in a coming session. There is nothing you need to do yet." />
@@ -167,8 +167,8 @@ export default function HafizDashboard() {
                     <div className="flex gap-3 rounded-2xl bg-sage p-4">
                       <Target className="mt-0.5 h-4 w-4 shrink-0 text-forest" aria-hidden />
                       <div>
-                        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-forest">Revision focus</p>
-                        <p className="text-sm text-ink">{rec.focus}</p>
+                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-forest">Revision focus</p>
+                        <p className="mt-0.5 text-sm text-ink">{rec.focus}</p>
                       </div>
                     </div>
                   )}

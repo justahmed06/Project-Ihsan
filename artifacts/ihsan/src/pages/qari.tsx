@@ -28,10 +28,10 @@ export default function QariDashboard() {
   return (
     <div className="mx-auto max-w-6xl px-4 pt-8 md:px-8 md:pt-12">
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
-        <p className="text-sm text-muted-foreground">Your private circle</p>
+        <p className="text-sm font-medium text-muted-foreground">Your private circle</p>
         <h1 className="text-3xl font-semibold tracking-tight text-forest md:text-4xl">{QARI_NAME}</h1>
-        <p className="mt-1 flex items-center gap-1.5 text-sm text-ink/70">
-          <Lock className="h-3.5 w-3.5 text-gold" aria-hidden /> {students.length} Huffaz · {sessions.length} sittings arranged · visible only to you
+        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm font-medium text-muted-foreground">
+          <Lock className="h-3.5 w-3.5 shrink-0 text-gold" aria-hidden /> {students.length} Huffaz · {sessions.length} sittings arranged · visible only to you
         </p>
       </motion.div>
 
@@ -48,10 +48,10 @@ export default function QariDashboard() {
                 placeholder="Search by name"
                 aria-label="Search students by name"
                 data-testid="input-search-students"
-                className="h-12 w-full rounded-full border border-[#E3DFD3] bg-card pl-11 pr-4 text-sm focus:border-gold focus:outline-none"
+                className="h-12 w-full rounded-full border border-[#D8D2C3] bg-card pl-11 pr-4 text-sm text-ink placeholder:text-muted-foreground focus-visible:border-forest focus-visible:ring-2 focus-visible:ring-forest/25 focus-visible:outline-none"
               />
             </div>
-            <div role="group" aria-label="Filter by revision focus" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+            <div role="group" aria-label="Filter by revision focus" className="flex flex-wrap gap-2">
               {(["all", ...FOCUS_TAGS] as const).map((f) => (
                 <button
                   key={f}
@@ -60,8 +60,8 @@ export default function QariDashboard() {
                   onClick={() => setFocus(f)}
                   data-testid={`filter-focus-${f.split(" ")[0].toLowerCase()}`}
                   className={cn(
-                    "min-h-10 shrink-0 rounded-full border px-4 text-sm font-medium transition-colors",
-                    focus === f ? "border-forest bg-forest text-ivory" : "border-[#E3DFD3] bg-card hover:bg-sage",
+                    "min-h-10 shrink-0 rounded-full border px-3.5 text-sm font-semibold transition-colors",
+                    focus === f ? "border-forest bg-forest text-ivory" : "border-[#E3DFD3] bg-card text-ink hover:bg-sage",
                   )}
                 >
                   {f === "all" ? "All focuses" : f}
@@ -83,10 +83,10 @@ export default function QariDashboard() {
                         </span>
                         <div className="min-w-0 flex-1">
                           <h3 className="font-semibold text-ink">{s.name}</h3>
-                          <p className="text-xs text-muted-foreground">
+                          <p className="text-xs font-medium text-muted-foreground">
                             {s.city} · with you since {s.since}
                           </p>
-                          <span className="mt-2 inline-block rounded-full bg-[#F3EBDA] px-2.5 py-0.5 text-[11px] font-semibold text-[#7A6334]">
+                          <span className="mt-2 inline-block rounded-full bg-[#F3EBDA] px-2.5 py-0.5 text-xs font-semibold text-gold-text">
                             Focus · {s.focusTag}
                           </span>
                         </div>
