@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import { z } from "zod";
+import { and, eq, gt, lte, sql } from "drizzle-orm";
 import type { Request, Response, NextFunction } from "express";
+import { db, rateLimitEventsTable } from "@workspace/db";
 
 export const ROLES = ["hafiz", "qari"] as const;
 export type UserRole = (typeof ROLES)[number];
@@ -187,35 +189,76 @@ export function generateInviteCode(): string {
 }
 
 export interface RateLimiterOptions {
+  prefix: string;
   windowMs: number;
   maxRequests: number;
   keyFn?: (req: Request) => string;
 }
 
-export function createRateLimiter({ windowMs, maxRequests, keyFn }: RateLimiterOptions) {
-  const buckets = new Map<string, number[]>();
+/**
+ * PostgreSQL-backed sliding-window rate limiter suitable for multi-instance / Autoscale deployments.
+ */
+export function createPgRateLimiter({ prefix, windowMs, maxRequests, keyFn }: RateLimiterOptions) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const rawKey = keyFn ? keyFn(req) : `${req.authProviderId ?? "anon"}:${req.ip ?? "unknown"}`;
+      const bucketKey = `${prefix}:${rawKey}`;
+      const now = new Date();
+      const cutoff = new Date(now.getTime() - windowMs);
 
-  const middleware = (req: Request, res: Response, next: NextFunction) => {
-    const key = keyFn ? keyFn(req) : `${req.authProviderId ?? "anon"}:${req.ip ?? "unknown"}`;
-    const now = Date.now();
-    const cutoff = now - windowMs;
-    const recent = (buckets.get(key) ?? []).filter((ts) => ts > cutoff);
+      const outcome = await db.transaction(async (tx) => {
+        // Advisory lock scoped to this bucketKey inside the transaction prevents race bursts
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${bucketKey}))`);
 
-    if (recent.length >= maxRequests) {
-      const oldest = recent[0] ?? now;
-      const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
-      res.setHeader("Retry-After", String(retryAfterSec));
-      return res.status(429).json({
-        error: "Too many requests. Please wait before trying again.",
-        retryAfterSec,
+        // Prune expired entries for this bucket
+        await tx
+          .delete(rateLimitEventsTable)
+          .where(
+            and(
+              eq(rateLimitEventsTable.bucketKey, bucketKey),
+              lte(rateLimitEventsTable.createdAt, cutoff),
+            ),
+          );
+
+        const [stats] = await tx
+          .select({
+            count: sql<number>`count(*)::int`,
+            oldest: sql<Date | null>`min(${rateLimitEventsTable.createdAt})`,
+          })
+          .from(rateLimitEventsTable)
+          .where(
+            and(
+              eq(rateLimitEventsTable.bucketKey, bucketKey),
+              gt(rateLimitEventsTable.createdAt, cutoff),
+            ),
+          );
+
+        const currentCount = stats?.count ?? 0;
+        if (currentCount >= maxRequests) {
+          const oldestMs = stats?.oldest ? new Date(stats.oldest).getTime() : now.getTime();
+          const retryAfterSec = Math.max(1, Math.ceil((oldestMs + windowMs - now.getTime()) / 1000));
+          return { limited: true as const, retryAfterSec };
+        }
+
+        await tx.insert(rateLimitEventsTable).values({
+          bucketKey,
+          createdAt: now,
+        });
+
+        return { limited: false as const };
       });
+
+      if (outcome.limited) {
+        res.setHeader("Retry-After", String(outcome.retryAfterSec));
+        return res.status(429).json({
+          error: "Too many requests. Please wait before trying again.",
+          retryAfterSec: outcome.retryAfterSec,
+        });
+      }
+
+      return next();
+    } catch (err) {
+      return next(err);
     }
-
-    recent.push(now);
-    buckets.set(key, recent);
-    return next();
   };
-
-  middleware.reset = () => buckets.clear();
-  return middleware;
 }

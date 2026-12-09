@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { eq, inArray } from "drizzle-orm";
-import { db, usersTable, invitationCodesTable } from "@workspace/db";
+import { eq, inArray, like } from "drizzle-orm";
+import { db, usersTable, invitationCodesTable, rateLimitEventsTable } from "@workspace/db";
 import { createApp } from "../app";
 
 interface TestResponse {
@@ -15,10 +15,11 @@ async function req(
   baseUrl: string,
   method: string,
   path: string,
-  opts: { authId?: string; body?: unknown } = {},
+  opts: { authId?: string; body?: unknown; headers?: Record<string, string> } = {},
 ): Promise<TestResponse> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
+    ...(opts.headers ?? {}),
   };
   if (opts.authId) {
     headers["x-test-auth-user"] = opts.authId;
@@ -58,6 +59,8 @@ async function runTests() {
   const app = createApp({
     disableClerkMiddleware: true,
     disableLogging: true,
+    allowedOrigins: ["https://ihsan.allowed.test"],
+    trustProxyHops: 1,
     authResolver: (r) => {
       const h = r.headers["x-test-auth-user"];
       return typeof h === "string" && h.length > 0 ? h : null;
@@ -421,10 +424,108 @@ async function runTests() {
       }
       assert.equal(saw429, true, "Rate limiter should trigger 429 after exceeding limit");
     });
+
+    await test("9. Strict CORS rejects untrusted origins (403) and permits explicit allowlist", async () => {
+      const blocked = await req(baseUrl, "GET", "/api/healthz", {
+        headers: { Origin: "https://evil.example.com" },
+      });
+      assert.equal(blocked.status, 403);
+      assert.equal(blocked.headers["access-control-allow-origin"], undefined);
+      assert.equal(blocked.headers["access-control-allow-credentials"], undefined);
+
+      const allowed = await req(baseUrl, "GET", "/api/healthz", {
+        headers: { Origin: "https://ihsan.allowed.test" },
+      });
+      assert.equal(allowed.status, 200);
+      assert.equal(allowed.headers["access-control-allow-origin"], "https://ihsan.allowed.test");
+      assert.equal(allowed.headers["access-control-allow-credentials"], "true");
+
+      // Same-origin request matches server host
+      const sameOrigin = await req(baseUrl, "GET", "/api/healthz", {
+        headers: { Origin: baseUrl },
+      });
+      assert.equal(sameOrigin.status, 200);
+    });
+
+    await test("10. Session status authorization (completed/cancelled) enforces active Qari ownership", async () => {
+      // Qari2 is now actively connected to Hafiz1 (from Test 7) — schedule a sitting
+      const sRes = await req(baseUrl, "POST", `/api/qari/students/${hafiz1Id}/sessions`, {
+        authId: qari2Auth,
+        body: {
+          scheduledDate: "2026-12-20",
+          scheduledTime: "07:00",
+          portionText: "Para 9 · Al-A'raf",
+          mode: "In person",
+        },
+      });
+      assert.equal(sRes.status, 201);
+      const sId = sRes.body.session.id;
+
+      // Hafiz1 cannot mark their own session completed
+      const hafizPatch = await req(baseUrl, "PATCH", `/api/qari/sessions/${sId}`, {
+        authId: hafiz1Auth,
+        body: { status: "completed" },
+      });
+      assert.equal(hafizPatch.status, 403);
+
+      // Qari1 (not owner of this session) gets 404
+      const otherQariPatch = await req(baseUrl, "PATCH", `/api/qari/sessions/${sId}`, {
+        authId: qari1Auth,
+        body: { status: "cancelled" },
+      });
+      assert.equal(otherQariPatch.status, 404);
+
+      // Owning connected Qari2 can mark completed and cancel
+      const completeRes = await req(baseUrl, "PATCH", `/api/qari/sessions/${sId}`, {
+        authId: qari2Auth,
+        body: { status: "completed" },
+      });
+      assert.equal(completeRes.status, 200);
+      assert.equal(completeRes.body.session.status, "completed");
+
+      const cancelRes = await req(baseUrl, "PATCH", `/api/qari/sessions/${sId}`, {
+        authId: qari2Auth,
+        body: { status: "cancelled" },
+      });
+      assert.equal(cancelRes.status, 200);
+      assert.equal(cancelRes.body.session.status, "cancelled");
+    });
+
+    await test("11. Distributed PostgreSQL rate limiting persists across independent Express instances", async () => {
+      // Spin up a second independent Express instance (simulating Autoscale horizontal replica)
+      const app2 = createApp({
+        disableClerkMiddleware: true,
+        disableLogging: true,
+        trustProxyHops: 1,
+        authResolver: (r) => {
+          const h = r.headers["x-test-auth-user"];
+          return typeof h === "string" && h.length > 0 ? h : null;
+        },
+        inviteRedeemLimit: { windowMs: 60_000, maxRequests: 6 },
+      });
+      const server2 = http.createServer(app2);
+      await new Promise<void>((resolve) => server2.listen(0, "127.0.0.1", resolve));
+      const { port: port2 } = server2.address() as AddressInfo;
+      const baseUrl2 = `http://127.0.0.1:${port2}`;
+
+      try {
+        // hafiz2Auth already exhausted its 6-request window on Instance 1 in Test 8;
+        // Instance 2 MUST immediately reject with 429 from shared PostgreSQL state!
+        const resFromInstance2 = await req(baseUrl2, "POST", "/api/invitations/redeem", {
+          authId: hafiz2Auth,
+          body: { code: "IHSAN-FAKE-9999" },
+        });
+        assert.equal(resFromInstance2.status, 429);
+        assert.ok(resFromInstance2.headers["retry-after"]);
+      } finally {
+        server2.close();
+      }
+    });
   } finally {
     server.close();
     // Clean up test rows (cascades clean links, codes, assessments, assignments, sessions, roadmap, reflections)
     await db.delete(usersTable).where(inArray(usersTable.authProviderId, allTestAuthIds));
+    await db.delete(rateLimitEventsTable).where(like(rateLimitEventsTable.bucketKey, `%${runId}%`));
   }
 
   const failed = results.filter((r) => !r.passed);

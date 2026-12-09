@@ -164,6 +164,16 @@ export const reflectionsTable = pgTable(
   (table) => [index("reflections_hafiz_idx").on(table.hafizId)],
 );
 
+export const rateLimitEventsTable = pgTable(
+  "rate_limit_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    bucketKey: text("bucket_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("rate_limit_events_bucket_created_idx").on(table.bucketKey, table.createdAt)],
+);
+
 export type IhsanUser = typeof usersTable.$inferSelect;
 export type InvitationCode = typeof invitationCodesTable.$inferSelect;
 export type QariStudentLink = typeof qariStudentLinksTable.$inferSelect;
@@ -172,3 +182,4 @@ export type RevisionAssignment = typeof revisionAssignmentsTable.$inferSelect;
 export type RevisionSession = typeof revisionSessionsTable.$inferSelect;
 export type RoadmapItemRow = typeof roadmapItemsTable.$inferSelect;
 export type ReflectionRow = typeof reflectionsTable.$inferSelect;
+export type RateLimitEventRow = typeof rateLimitEventsTable.$inferSelect;

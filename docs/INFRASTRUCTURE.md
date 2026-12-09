@@ -2,11 +2,12 @@
 
 This document describes the runtime requirements, environment variables, database migrations, and security boundaries needed to run Project Ihsan on Replit or migrate it to any standard Node.js + PostgreSQL hosting provider.
 
-## Runtime Requirements
+## Runtime & Development Environment Requirements
 
+- **Supported Development Environments:** Replit (NixOS Linux), native Linux, macOS, or Windows via **WSL2 (Ubuntu/Debian)**. Native Windows cmd/PowerShell is intentionally unsupported because the workspace `preinstall` hook and build scripts rely on POSIX `sh` and Linux-native pnpm binaries. Contributors on Windows should run inside WSL2 rather than introducing Windows-specific script forks.
 - **Node.js:** 22+ (tested on Node.js 24)
-- **Package Manager:** pnpm 10+ (workspace monorepo)
-- **Database:** PostgreSQL 15+ (uses `gen_random_uuid()`, partial unique indexes, `TIMESTAMPTZ`)
+- **Package Manager:** pnpm 10+ (workspace monorepo; always use `pnpm install --frozen-lockfile` in CI)
+- **Database:** PostgreSQL 15+ (uses `gen_random_uuid()`, partial unique indexes, `TIMESTAMPTZ`, and `pg_advisory_xact_lock` for distributed rate limiting)
 - **Authentication:** Clerk (`@clerk/react` on frontend, `@clerk/express` on backend) — provisioned automatically on Replit, or pluggable with any external Clerk instance outside Replit.
 
 ## Required Environment Variables
@@ -19,6 +20,8 @@ This document describes the runtime requirements, environment variables, databas
 | `PORT` | Yes | HTTP port bound by the Express server |
 | `CLERK_PUBLISHABLE_KEY` | Yes | Clerk publishable key for token verification |
 | `CLERK_SECRET_KEY` | Yes | Clerk secret key for server-side session verification |
+| `ALLOWED_ORIGINS` | Optional | Comma-separated explicit HTTPS origins allowed for cross-origin API requests (same-origin requests and Replit's own domains are permitted automatically; all other cross-origin requests are rejected with 403) |
+| `TRUST_PROXY_HOPS` | Optional | Number of trusted reverse proxy hops (`1` by default on Replit; set `0` if running directly without a proxy). Never trusts arbitrary spoofed `X-Forwarded-For` headers. |
 
 ### Web Frontend (`artifacts/ihsan`)
 

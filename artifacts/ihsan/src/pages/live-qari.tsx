@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { format, parseISO } from "date-fns";
-import { CalendarPlus, Copy, KeyRound, Link2Off, PenLine, XCircle } from "lucide-react";
+import { CalendarPlus, CheckCircle2, Copy, KeyRound, Link2Off, PenLine, XCircle } from "lucide-react";
 import { PARAS } from "@/data/paras";
 import { ihsanApi } from "@/lib/api";
 import type { ParaStatus } from "@/design-system/tokens";
@@ -94,6 +94,23 @@ export default function LiveQariDashboard() {
     },
     onError: (err: any) =>
       toast({ variant: "destructive", title: "Could not schedule sitting", description: err?.message }),
+  });
+
+  const updateSessionMutation = useMutation({
+    mutationFn: ({ sessionId, status }: { sessionId: string; status: "completed" | "cancelled" }) =>
+      ihsanApi.updateSession(sessionId, { status }),
+    onSuccess: (_res, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["qari-students"] });
+      toast({
+        title: vars.status === "completed" ? "Sitting marked completed" : "Sitting cancelled",
+        description:
+          vars.status === "completed"
+            ? "The sitting has been archived as completed."
+            : "The scheduled sitting has been cancelled.",
+      });
+    },
+    onError: (err: any) =>
+      toast({ variant: "destructive", title: "Could not update sitting", description: err?.message }),
   });
 
   function handleSchedule(e: FormEvent, hafizId: string) {
@@ -355,16 +372,41 @@ export default function LiveQariDashboard() {
                   )}
 
                   {s.upcomingSessions.length > 0 && (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       {s.upcomingSessions.map((sess) => (
-                        <SessionItem
-                          key={sess.id}
-                          date={sess.scheduledDate}
-                          time={sess.scheduledTime}
-                          title={sess.portionText}
-                          subtitle={sess.meetingUrl ? "External meeting link attached" : "In person"}
-                          mode={sess.mode}
-                        />
+                        <div key={sess.id} className="space-y-1.5">
+                          <SessionItem
+                            date={sess.scheduledDate}
+                            time={sess.scheduledTime}
+                            title={sess.portionText}
+                            subtitle={sess.meetingUrl ? "External meeting link attached" : "In person"}
+                            mode={sess.mode}
+                          />
+                          <div className="flex flex-wrap items-center gap-2 pl-1">
+                            <button
+                              type="button"
+                              disabled={updateSessionMutation.isPending}
+                              data-testid={`button-session-complete-${sess.id}`}
+                              onClick={() =>
+                                updateSessionMutation.mutate({ sessionId: sess.id, status: "completed" })
+                              }
+                              className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-sage px-3 text-xs font-semibold text-forest transition-colors hover:bg-sage/80 disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Mark completed
+                            </button>
+                            <button
+                              type="button"
+                              disabled={updateSessionMutation.isPending}
+                              data-testid={`button-session-cancel-${sess.id}`}
+                              onClick={() =>
+                                updateSessionMutation.mutate({ sessionId: sess.id, status: "cancelled" })
+                              }
+                              className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[#D9D2BF] px-3 text-xs font-semibold text-clay transition-colors hover:bg-clay-tint disabled:opacity-50"
+                            >
+                              <XCircle className="h-3.5 w-3.5" aria-hidden /> Cancel
+                            </button>
+                          </div>
+                        </div>
                       ))}
                     </div>
                   )}

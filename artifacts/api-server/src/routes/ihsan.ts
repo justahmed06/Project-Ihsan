@@ -32,7 +32,7 @@ import {
   updateRoadmapItemSchema,
   createReflectionSchema,
   generateInviteCode,
-  createRateLimiter,
+  createPgRateLimiter,
 } from "../lib/validation";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -80,10 +80,12 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
   const router: IRouter = Router();
   const requireAuth = createRequireAuth(options.authResolver);
 
-  const redeemLimiter = createRateLimiter(
-    options.inviteRedeemLimit ?? { windowMs: 15 * 60 * 1000, maxRequests: 10 },
-  );
-  const createInviteLimiter = createRateLimiter({
+  const redeemLimiter = createPgRateLimiter({
+    prefix: "invite_redeem",
+    ...(options.inviteRedeemLimit ?? { windowMs: 15 * 60 * 1000, maxRequests: 10 }),
+  });
+  const createInviteLimiter = createPgRateLimiter({
+    prefix: "invite_create",
     windowMs: 60 * 60 * 1000,
     maxRequests: 25,
   });
