@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { useUser } from "@clerk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { BookOpen, GraduationCap, ShieldCheck } from "lucide-react";
@@ -74,6 +74,21 @@ export default function OnboardingPage() {
           Choose your role below. For v1.0, each account holds one dedicated role so permissions and private records stay
           strictly separated.
         </p>
+
+        <div
+          data-testid="text-onboarding-qari-disclaimer"
+          className="mt-4 rounded-2xl border border-[#E3DFD3] bg-ivory/80 p-3.5 text-xs leading-relaxed text-muted-foreground"
+        >
+          Qari accounts are self-declared. Project Ihsan does not independently verify a Qari&apos;s identity, ijazah or
+          qualifications.{" "}
+          <Link
+            href="/privacy"
+            data-testid="link-onboarding-privacy"
+            className="font-semibold text-forest underline underline-offset-4 hover:opacity-80"
+          >
+            Privacy Notice
+          </Link>
+        </div>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-6">
           <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Account role">

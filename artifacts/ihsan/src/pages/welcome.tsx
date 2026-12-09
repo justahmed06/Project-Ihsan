@@ -54,6 +54,21 @@ export default function Welcome() {
               Sign in
             </Link>
           </motion.div>
+          <motion.p
+            {...rise(4)}
+            data-testid="text-welcome-qari-disclaimer"
+            className="mt-4 max-w-xl text-xs leading-relaxed text-muted-foreground"
+          >
+            Qari accounts are self-declared. Project Ihsan does not independently verify a Qari&apos;s identity, ijazah
+            or qualifications.{" "}
+            <Link
+              href="/privacy"
+              data-testid="link-welcome-privacy"
+              className="font-semibold text-forest underline underline-offset-4 hover:opacity-80"
+            >
+              Privacy Notice
+            </Link>
+          </motion.p>
         </div>
 
         <motion.div

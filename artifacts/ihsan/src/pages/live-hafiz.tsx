@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
 import { ExternalLink, KeyRound, Link2Off, Lock, UserCheck } from "lucide-react";
@@ -123,6 +124,15 @@ export default function LiveHafizDashboard() {
         title={`Assalamu alaikum, ${data.profile.displayName}`}
         arabic="أجزاء القرآن"
         description="Your thirty-Para Strength Map updates only when your Qari listens. Personal reflections and history remain yours."
+        action={
+          <Link
+            href="/privacy"
+            data-testid="link-hafiz-privacy"
+            className="inline-flex min-h-9 items-center rounded-full border border-[#D9D2BF] bg-card px-3.5 text-xs font-semibold text-forest transition-colors hover:bg-sage"
+          >
+            Privacy Notice
+          </Link>
+        }
       />
 
       {/* Consent-Based Qari Connection Card */}
@@ -187,6 +197,12 @@ export default function LiveHafizDashboard() {
               </p>
               <p className="text-sm text-muted-foreground">
                 Ask your Qari for a single-use invitation code to share your 30-Para Strength Map privately.
+              </p>
+              <p
+                data-testid="text-hafiz-trust-notice"
+                className="text-xs font-medium text-forest"
+              >
+                Only connect with a Qari you know and trust.
               </p>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">

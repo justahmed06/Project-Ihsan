@@ -118,7 +118,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const liveUser = isSignedIn ? meQuery.data?.user ?? null : null;
   const isLiveRoute = loc.startsWith("/app/") || loc === "/onboarding" || loc === "/portal";
   const isAuthRoute = loc.startsWith("/sign-in") || loc.startsWith("/sign-up");
-  const isDemoRoute = !isLiveRoute && !isAuthRoute;
+  const isInfoRoute = loc === "/privacy";
+  const isDemoRoute = !isLiveRoute && !isAuthRoute && !isInfoRoute;
 
   const liveNav =
     liveUser?.role === "qari"
@@ -163,7 +164,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
 
           {/* Desktop Navigation */}
-          {isLiveRoute && liveUser ? (
+          {(isLiveRoute || isInfoRoute) && liveUser ? (
             <nav aria-label="Workspace navigation" className="ml-auto hidden items-center gap-1.5 lg:flex">
               {liveNav.map((n) => (
                 <Link
@@ -205,7 +206,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           ) : null}
 
           {/* Right Header Controls */}
-          <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-3">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             {isSignedIn ? (
               <>
                 {liveUser && (
@@ -242,13 +243,22 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main id="main-content" className="relative flex-1 pb-28 lg:pb-16">
+      <main id="main-content" className="relative flex-1 pb-8 lg:pb-12">
         {children}
       </main>
 
-      <footer className="hidden border-t border-[#E3DFD3] py-6 text-center text-xs font-medium text-muted-foreground lg:block">
+      <footer className="border-t border-[#E3DFD3] px-4 pb-24 pt-6 text-center text-xs font-medium text-muted-foreground lg:pb-6">
         <BookOpen className="mx-auto mb-2 h-4 w-4 text-gold" aria-hidden />
-        A private, human-led circle. No scores, no rankings, no streaks.
+        <p>A private, human-led circle. No scores, no rankings, no streaks.</p>
+        <p className="mt-2">
+          <Link
+            href="/privacy"
+            data-testid="link-footer-privacy"
+            className="font-semibold text-forest underline-offset-4 hover:underline"
+          >
+            Privacy Notice
+          </Link>
+        </p>
       </footer>
 
       {/* Mobile Bottom Navigation */}

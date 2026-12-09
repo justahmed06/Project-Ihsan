@@ -146,6 +146,15 @@ export default function LiveQariDashboard() {
         title="Your connected Huffaz"
         arabic="حلقة القارئ"
         description="Invite students with single-use codes, listen to their Paras, and schedule private sittings with external meeting links."
+        action={
+          <Link
+            href="/privacy"
+            data-testid="link-qari-privacy"
+            className="inline-flex min-h-9 items-center rounded-full border border-[#D9D2BF] bg-card px-3.5 text-xs font-semibold text-forest transition-colors hover:bg-sage"
+          >
+            Privacy Notice
+          </Link>
+        }
       />
 
       {/* Invitation Codes Panel */}

@@ -26,6 +26,7 @@ import LiveHafizDashboard from "@/pages/live-hafiz";
 import LiveRoadmapPage from "@/pages/live-roadmap";
 import LiveQariDashboard from "@/pages/live-qari";
 import LiveAssessPage from "@/pages/live-assess";
+import PrivacyPage from "@/pages/privacy";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -267,6 +268,7 @@ function AppRoutes() {
           <Route path="/portal" component={PortalRedirect} />
           <Route path="/sign-in/*?" component={SignInPage} />
           <Route path="/sign-up/*?" component={SignUpPage} />
+          <Route path="/privacy" component={PrivacyPage} />
           <Route path="/onboarding" component={OnboardingGate} />
 
           {/* Authenticated Role-Specific Live App Routes */}
