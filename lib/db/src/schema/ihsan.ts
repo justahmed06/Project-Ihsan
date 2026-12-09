@@ -171,7 +171,10 @@ export const rateLimitEventsTable = pgTable(
     bucketKey: text("bucket_key").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("rate_limit_events_bucket_created_idx").on(table.bucketKey, table.createdAt)],
+  (table) => [
+    index("rate_limit_events_bucket_created_idx").on(table.bucketKey, table.createdAt),
+    index("rate_limit_events_created_at_idx").on(table.createdAt),
+  ],
 );
 
 export type IhsanUser = typeof usersTable.$inferSelect;

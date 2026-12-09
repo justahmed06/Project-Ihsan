@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { eq, inArray, like } from "drizzle-orm";
 import { db, usersTable, invitationCodesTable, rateLimitEventsTable } from "@workspace/db";
 import { createApp } from "../app";
+import { cleanupExpiredRateLimitEvents } from "../lib/validation";
 
 interface TestResponse {
   status: number;
@@ -447,15 +448,17 @@ async function runTests() {
       assert.equal(sameOrigin.status, 200);
     });
 
-    await test("10. Session status authorization (completed/cancelled) enforces active Qari ownership", async () => {
-      // Qari2 is now actively connected to Hafiz1 (from Test 7) — schedule a sitting
+    await test("10. Session status authorization, URL preservation, and terminal state enforcement", async () => {
+      // Qari2 is now actively connected to Hafiz1 (from Test 7) — schedule a Video call sitting
+      const meetingLink = "https://meet.google.com/ihs-keep-url";
       const sRes = await req(baseUrl, "POST", `/api/qari/students/${hafiz1Id}/sessions`, {
         authId: qari2Auth,
         body: {
           scheduledDate: "2026-12-20",
           scheduledTime: "07:00",
           portionText: "Para 9 · Al-A'raf",
-          mode: "In person",
+          mode: "Video call",
+          meetingUrl: meetingLink,
         },
       });
       assert.equal(sRes.status, 201);
@@ -475,20 +478,49 @@ async function runTests() {
       });
       assert.equal(otherQariPatch.status, 404);
 
-      // Owning connected Qari2 can mark completed and cancel
+      // Owning connected Qari2 completes session WITHOUT sending meetingUrl -> meetingUrl MUST be preserved
       const completeRes = await req(baseUrl, "PATCH", `/api/qari/sessions/${sId}`, {
         authId: qari2Auth,
         body: { status: "completed" },
       });
       assert.equal(completeRes.status, 200);
       assert.equal(completeRes.body.session.status, "completed");
+      assert.equal(completeRes.body.session.meetingUrl, meetingLink);
 
-      const cancelRes = await req(baseUrl, "PATCH", `/api/qari/sessions/${sId}`, {
+      // Completed session is terminal: attempting to cancel or edit returns 409
+      const invalidAfterComplete = await req(baseUrl, "PATCH", `/api/qari/sessions/${sId}`, {
+        authId: qari2Auth,
+        body: { status: "cancelled" },
+      });
+      assert.equal(invalidAfterComplete.status, 409);
+
+      // Schedule a second Video call session and cancel it -> meetingUrl MUST be preserved, and cancelled is terminal
+      const s2Res = await req(baseUrl, "POST", `/api/qari/students/${hafiz1Id}/sessions`, {
+        authId: qari2Auth,
+        body: {
+          scheduledDate: "2026-12-21",
+          scheduledTime: "07:00",
+          portionText: "Para 10 · Al-Anfal",
+          mode: "Video call",
+          meetingUrl: "https://zoom.us/j/1234567890",
+        },
+      });
+      assert.equal(s2Res.status, 201);
+      const s2Id = s2Res.body.session.id;
+
+      const cancelRes = await req(baseUrl, "PATCH", `/api/qari/sessions/${s2Id}`, {
         authId: qari2Auth,
         body: { status: "cancelled" },
       });
       assert.equal(cancelRes.status, 200);
       assert.equal(cancelRes.body.session.status, "cancelled");
+      assert.equal(cancelRes.body.session.meetingUrl, "https://zoom.us/j/1234567890");
+
+      const invalidAfterCancel = await req(baseUrl, "PATCH", `/api/qari/sessions/${s2Id}`, {
+        authId: qari2Auth,
+        body: { status: "scheduled" },
+      });
+      assert.equal(invalidAfterCancel.status, 409);
     });
 
     await test("11. Distributed PostgreSQL rate limiting persists across independent Express instances", async () => {
@@ -520,6 +552,127 @@ async function runTests() {
       } finally {
         server2.close();
       }
+    });
+
+    await test("12. Empty and partial PATCH session requests enforce strict validation", async () => {
+      const sRes = await req(baseUrl, "POST", `/api/qari/students/${hafiz1Id}/sessions`, {
+        authId: qari2Auth,
+        body: {
+          scheduledDate: "2026-12-22",
+          scheduledTime: "07:30",
+          portionText: "Para 11 · At-Tawbah",
+          mode: "Video call",
+          meetingUrl: "https://meet.google.com/ihs-orig-aaa",
+        },
+      });
+      assert.equal(sRes.status, 201);
+      const sId = sRes.body.session.id;
+
+      // Empty PATCH body must be rejected (400) without mutating
+      const emptyPatch = await req(baseUrl, "PATCH", `/api/qari/sessions/${sId}`, {
+        authId: qari2Auth,
+        body: {},
+      });
+      assert.equal(emptyPatch.status, 400);
+
+      // Explicit null meetingUrl on a Video call session must be rejected (400)
+      const nullUrlVideo = await req(baseUrl, "PATCH", `/api/qari/sessions/${sId}`, {
+        authId: qari2Auth,
+        body: { meetingUrl: null },
+      });
+      assert.equal(nullUrlVideo.status, 400);
+
+      // Partial PATCH updating only meetingUrl preserves status='scheduled'
+      const updateUrl = await req(baseUrl, "PATCH", `/api/qari/sessions/${sId}`, {
+        authId: qari2Auth,
+        body: { meetingUrl: "https://zoom.us/j/9876543210" },
+      });
+      assert.equal(updateUrl.status, 200);
+      assert.equal(updateUrl.body.session.status, "scheduled");
+      assert.equal(updateUrl.body.session.meetingUrl, "https://zoom.us/j/9876543210");
+    });
+
+    await test("13. Newly connected Qari cannot see previous teacher's private assignment or assessment notes", async () => {
+      // Qari2 is now connected to Hafiz1, who previously received Para 8 notes & assignment from Qari1
+      const listRes = await req(baseUrl, "GET", "/api/qari/students", { authId: qari2Auth });
+      assert.equal(listRes.status, 200);
+      const h1FromList = listRes.body.students.find((s: any) => s.id === hafiz1Id);
+      assert.ok(h1FromList, "Hafiz1 must appear in Qari2's student list");
+      assert.equal(h1FromList.activeAssignment, null, "Qari2 must not see Qari1's active assignment");
+      assert.equal(h1FromList.paras[8].status, "weak", "Para status stays visible");
+      assert.equal(h1FromList.paras[8].feedback.tajwid, "", "Qari2 must not see Qari1's private Tajwid note");
+      assert.equal(h1FromList.paras[8].focus, "", "Qari2 must not see Qari1's private focus note");
+
+      const detailRes = await req(baseUrl, "GET", `/api/qari/students/${hafiz1Id}`, {
+        authId: qari2Auth,
+      });
+      assert.equal(detailRes.status, 200);
+      assert.equal(detailRes.body.assignments.length, 0, "Qari2 must not see Qari1's assignments");
+      assert.equal(detailRes.body.paras[8].feedback.tajwid, "");
+
+      // Meanwhile Hafiz1 retains their full personal history from Qari1!
+      const h1Overview = await req(baseUrl, "GET", "/api/hafiz/overview", { authId: hafiz1Auth });
+      assert.equal(h1Overview.status, 200);
+      assert.equal(h1Overview.body.paras[8].feedback.tajwid, "Let qalqalah settle cleanly.");
+      assert.equal(h1Overview.body.assignmentHistory.length, 1);
+      assert.equal(h1Overview.body.assignmentHistory[0].privateNote, "Prepare calmly before Thursday.");
+    });
+
+    await test("14. Rate-limit concurrency (exact bound) and indexed global cleanup of inactive expired buckets", async () => {
+      const burstApp = createApp({
+        disableClerkMiddleware: true,
+        disableLogging: true,
+        trustProxyHops: 1,
+        authResolver: (r) => {
+          const h = r.headers["x-test-auth-user"];
+          return typeof h === "string" && h.length > 0 ? h : null;
+        },
+        inviteRedeemLimit: { windowMs: 60_000, maxRequests: 3 },
+      });
+      const burstServer = http.createServer(burstApp);
+      await new Promise<void>((resolve) => burstServer.listen(0, "127.0.0.1", resolve));
+      const { port: burstPort } = burstServer.address() as AddressInfo;
+      const burstUrl = `http://127.0.0.1:${burstPort}`;
+
+      try {
+        // Clear hafiz1Auth's prior rate-limit events from earlier test groups so burst starts at 0/3
+        await db
+          .delete(rateLimitEventsTable)
+          .where(like(rateLimitEventsTable.bucketKey, `%${hafiz1Auth}%`));
+
+        // Fire 8 concurrent requests from hafiz1Auth against maxRequests=3
+        const burstResults = await Promise.all(
+          Array.from({ length: 8 }, (_, i) =>
+            req(burstUrl, "POST", "/api/invitations/redeem", {
+              authId: hafiz1Auth,
+              body: { code: `IHSAN-BRST-000${i}` },
+            }),
+          ),
+        );
+        const limitedCount = burstResults.filter((r) => r.status === 429).length;
+        const allowedCount = burstResults.filter((r) => r.status !== 429).length;
+        assert.equal(allowedCount, 3, "Advisory lock must allow exactly maxRequests=3 under concurrency");
+        assert.equal(limitedCount, 5, "Remaining 5 concurrent requests must receive 429");
+      } finally {
+        burstServer.close();
+      }
+
+      // Seed expired rows for an inactive bucket and verify bounded global cleanup removes them
+      const staleBucket = `invite_redeem:${runId}_inactive_user:127.0.0.1`;
+      const staleTime = new Date(Date.now() - 2 * 60 * 60 * 1000);
+      await db.insert(rateLimitEventsTable).values([
+        { bucketKey: staleBucket, createdAt: staleTime },
+        { bucketKey: staleBucket, createdAt: staleTime },
+      ]);
+
+      const removed = await cleanupExpiredRateLimitEvents(60 * 60 * 1000, 100);
+      assert.ok(removed >= 2, "Bounded global cleanup must remove expired inactive bucket rows");
+
+      const remaining = await db
+        .select()
+        .from(rateLimitEventsTable)
+        .where(eq(rateLimitEventsTable.bucketKey, staleBucket));
+      assert.equal(remaining.length, 0);
     });
   } finally {
     server.close();

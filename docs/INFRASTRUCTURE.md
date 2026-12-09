@@ -34,10 +34,14 @@ This document describes the runtime requirements, environment variables, databas
 
 ## Non-Destructive Database Migrations
 
-All schema definitions live in `lib/db/src/schema/ihsan.ts`, with an idempotent SQL migration at `lib/db/migrations/0001_ihsan_v1.sql`.
+All schema definitions live in `lib/db/src/schema/ihsan.ts`, with idempotent SQL migrations in `lib/db/migrations/`:
 
-- **On Replit:** Development schema changes are applied non-destructively (`CREATE TABLE IF NOT EXISTS` / `CREATE UNIQUE INDEX IF NOT EXISTS`). When publishing, Replit diffs the development schema against production automatically without dropping tables.
-- **Outside Replit (Neon, RDS, Railway, Render, Fly.io):** Apply `lib/db/migrations/0001_ihsan_v1.sql` via `psql "$DATABASE_URL" -f lib/db/migrations/0001_ihsan_v1.sql` or `drizzle-kit push`. All tables use standard PostgreSQL features with no Replit-specific extensions.
+1. `lib/db/migrations/0001_ihsan_v1.sql` — Core 8 tables (`users`, `invitation_codes`, `qari_student_links`, `para_assessments`, `revision_assignments`, `revision_sessions`, `roadmap_items`, `reflections`) plus partial unique index `qari_student_links_one_active_hafiz_idx`.
+2. `lib/db/migrations/0002_rate_limiting.sql` — Distributed PostgreSQL rate-limiting table (`rate_limit_events`) with `rate_limit_events_bucket_created_idx` (per-bucket sliding window) and `rate_limit_events_created_at_idx` (bounded global cleanup across inactive user/IP keys).
+
+- **On Replit:** Development schema changes are applied non-destructively (`CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`). All objects are standard PostgreSQL tables and B-tree/partial indexes with zero Publish-unsupported objects (no custom functions, triggers, domains, or role changes). When publishing, Replit diffs the development schema against production automatically without dropping tables.
+- **Outside Replit (Neon, RDS, Railway, Render, Fly.io):** Apply migrations in order via `psql "$DATABASE_URL" -f lib/db/migrations/0001_ihsan_v1.sql && psql "$DATABASE_URL" -f lib/db/migrations/0002_rate_limiting.sql` or `drizzle-kit push`.
+- **Connection Pool & Lock Contention Bounds:** `lib/db/src/index.ts` configures bounded `pg.Pool` timeouts (`max=15`, `connectionTimeoutMillis=5000`, `idleTimeoutMillis=30000`, `statement_timeout=10000`, configurable via `PG_POOL_MAX`, `PG_CONNECTION_TIMEOUT_MS`, `PG_IDLE_TIMEOUT_MS`, `PG_STATEMENT_TIMEOUT_MS`). The distributed rate limiter sets transaction-local `lock_timeout=2000ms` and `statement_timeout=3000ms`, failing closed with `503` + `Retry-After` if lock contention exceeds bounds.
 
 ## Security & Privacy Guarantees
 

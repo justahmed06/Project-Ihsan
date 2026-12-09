@@ -37,7 +37,12 @@ import {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function buildThirtyParasMap(rows: ParaAssessment[]) {
+/**
+ * Builds the 30-Para map. When viewerQariId is provided (Qari routes), previous teachers'
+ * private qualitative notes are redacted while preserving Para status and lastHeardAt.
+ * On Hafiz routes, viewerQariId is omitted so the Hafiz keeps full access to their history.
+ */
+function buildThirtyParasMap(rows: ParaAssessment[], viewerQariId?: string) {
   const byNumber = new Map(rows.map((r) => [r.paraNumber, r]));
   const result: Record<
     number,
@@ -54,17 +59,22 @@ function buildThirtyParasMap(rows: ParaAssessment[]) {
 
   for (let i = 1; i <= 30; i++) {
     const row = byNumber.get(i);
+    const hideOtherQariNotes =
+      Boolean(viewerQariId && row?.assessedByQariId && row.assessedByQariId !== viewerQariId);
+
     result[i] = {
       paraNumber: i,
       status: (row?.status as "strong" | "revise" | "weak" | "unassessed") ?? "unassessed",
       lastHeardAt: row?.lastHeardAt ?? null,
-      assessedByQariName: row?.assessedByQariName ?? null,
-      feedback: {
-        tajwid: row?.tajwidNote ?? "",
-        fluency: row?.fluencyNote ?? "",
-        mutashabihat: row?.mutashabihatNote ?? "",
-      },
-      focus: row?.revisionFocus ?? "",
+      assessedByQariName: hideOtherQariNotes ? null : (row?.assessedByQariName ?? null),
+      feedback: hideOtherQariNotes
+        ? { tajwid: "", fluency: "", mutashabihat: "" }
+        : {
+            tajwid: row?.tajwidNote ?? "",
+            fluency: row?.fluencyNote ?? "",
+            mutashabihat: row?.mutashabihatNote ?? "",
+          },
+      focus: hideOtherQariNotes ? "" : (row?.revisionFocus ?? ""),
       updatedAt: row?.updatedAt ? row.updatedAt.toISOString() : null,
     };
   }
@@ -734,6 +744,7 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
                 .where(
                   and(
                     eq(revisionAssignmentsTable.hafizId, s.id),
+                    eq(revisionAssignmentsTable.qariId, qariId),
                     eq(revisionAssignmentsTable.isActive, true),
                   ),
                 )
@@ -760,7 +771,7 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
               displayName: s.displayName,
               city: s.city,
               focusTag: s.focusTag,
-              paras: buildThirtyParasMap(paraRows),
+              paras: buildThirtyParasMap(paraRows, qariId),
               activeAssignment: activeAssignments[0] ?? null,
               upcomingSessions,
             };
@@ -803,7 +814,12 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
           db
             .select()
             .from(revisionAssignmentsTable)
-            .where(eq(revisionAssignmentsTable.hafizId, hafizId))
+            .where(
+              and(
+                eq(revisionAssignmentsTable.hafizId, hafizId),
+                eq(revisionAssignmentsTable.qariId, req.ihsanUser!.id),
+              ),
+            )
             .orderBy(desc(revisionAssignmentsTable.assignedAt))
             .limit(10),
           db
@@ -819,10 +835,11 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
         ]);
 
         // NOTE: Reflections are intentionally NEVER queried or returned on Qari routes.
+        // Previous teachers' private assignment and assessment notes are also isolated from new Qaris.
         return res.json({
           linkId: req.activeLinkId,
           student,
-          paras: buildThirtyParasMap(paraRows),
+          paras: buildThirtyParasMap(paraRows, req.ihsanUser!.id),
           activeAssignment: assignments.find((a) => a.isActive) ?? null,
           assignments,
           sessions,
@@ -997,6 +1014,10 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
           return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid session update" });
         }
 
+        if (parsed.data.status === undefined && parsed.data.meetingUrl === undefined) {
+          return res.status(400).json({ error: "Provide at least one field to update." });
+        }
+
         const [existing] = await db
           .select()
           .from(revisionSessionsTable)
@@ -1028,6 +1049,20 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
         if (!activeLink) {
           return res.status(403).json({
             error: "No active teacher-student connection with this Hafiz.",
+          });
+        }
+
+        // Completed and cancelled sessions are terminal in v1.0
+        if (existing.status === "completed" || existing.status === "cancelled") {
+          return res.status(409).json({
+            error: `Cannot modify a ${existing.status} session. Completed and cancelled sessions are final.`,
+          });
+        }
+
+        // Explicit null meetingUrl on a Video call session violates session validation rules
+        if (parsed.data.meetingUrl === null && existing.mode === "Video call") {
+          return res.status(400).json({
+            error: "Video call sessions require a valid HTTPS meeting link.",
           });
         }
 

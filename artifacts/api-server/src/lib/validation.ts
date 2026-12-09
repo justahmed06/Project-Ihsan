@@ -157,10 +157,35 @@ export const createSessionSchema = z
     }
   });
 
-export const updateSessionSchema = z.object({
-  status: z.enum(SESSION_STATUSES).optional(),
-  meetingUrl: meetingUrlSchema,
-});
+/**
+ * PATCH-specific meetingUrl schema:
+ * - undefined (omitted) stays undefined so existing meetingUrl is preserved.
+ * - null or "" becomes null (explicitly clearing meetingUrl, validated against session mode).
+ * - non-empty string is validated against the HTTPS meeting provider allowlist.
+ */
+const patchMeetingUrlSchema = z
+  .union([z.string(), z.null()])
+  .optional()
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    if (val === null) return null;
+    const trimmed = val.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  })
+  .superRefine((val, ctx) => {
+    if (val === undefined || val === null) return;
+    const check = validateMeetingUrl(val);
+    if (!check.ok) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: check.reason });
+    }
+  });
+
+export const updateSessionSchema = z
+  .object({
+    status: z.enum(SESSION_STATUSES).optional(),
+    meetingUrl: patchMeetingUrlSchema,
+  })
+  .strict();
 
 export const createRoadmapItemSchema = z.object({
   weekOffset: z.union([z.literal(0), z.literal(1)]).default(0),
@@ -193,12 +218,45 @@ export interface RateLimiterOptions {
   windowMs: number;
   maxRequests: number;
   keyFn?: (req: Request) => string;
+  globalCleanupIntervalMs?: number;
+  globalCleanupBatchLimit?: number;
+}
+
+/**
+ * Bounded, indexed global cleanup of expired rate-limit records across inactive user/IP keys.
+ */
+export async function cleanupExpiredRateLimitEvents(
+  maxAgeMs = 60 * 60 * 1000,
+  batchLimit = 200,
+): Promise<number> {
+  const cutoff = new Date(Date.now() - maxAgeMs);
+  const safeLimit = Math.max(1, Math.min(1000, Math.floor(batchLimit)));
+  const result = await db.execute(sql`
+    DELETE FROM rate_limit_events
+    WHERE id IN (
+      SELECT id FROM rate_limit_events
+      WHERE created_at <= ${cutoff}
+      ORDER BY created_at ASC
+      LIMIT ${safeLimit}
+    )
+  `);
+  return Number(result.rowCount ?? 0);
 }
 
 /**
  * PostgreSQL-backed sliding-window rate limiter suitable for multi-instance / Autoscale deployments.
+ * Uses bounded lock_timeout / statement_timeout and fails closed (503) under lock contention.
  */
-export function createPgRateLimiter({ prefix, windowMs, maxRequests, keyFn }: RateLimiterOptions) {
+export function createPgRateLimiter({
+  prefix,
+  windowMs,
+  maxRequests,
+  keyFn,
+  globalCleanupIntervalMs = 60_000,
+  globalCleanupBatchLimit = 200,
+}: RateLimiterOptions) {
+  let lastGlobalCleanupAt = 0;
+
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
       const rawKey = keyFn ? keyFn(req) : `${req.authProviderId ?? "anon"}:${req.ip ?? "unknown"}`;
@@ -207,6 +265,10 @@ export function createPgRateLimiter({ prefix, windowMs, maxRequests, keyFn }: Ra
       const cutoff = new Date(now.getTime() - windowMs);
 
       const outcome = await db.transaction(async (tx) => {
+        // Bounded lock and statement waits prevent connection pool starvation under contention
+        await tx.execute(sql`SET LOCAL lock_timeout = '2000ms'`);
+        await tx.execute(sql`SET LOCAL statement_timeout = '3000ms'`);
+
         // Advisory lock scoped to this bucketKey inside the transaction prevents race bursts
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${bucketKey}))`);
 
@@ -248,6 +310,16 @@ export function createPgRateLimiter({ prefix, windowMs, maxRequests, keyFn }: Ra
         return { limited: false as const };
       });
 
+      // Bounded background sweep of expired rows from inactive user/IP keys
+      const nowMs = Date.now();
+      if (nowMs - lastGlobalCleanupAt >= globalCleanupIntervalMs) {
+        lastGlobalCleanupAt = nowMs;
+        const maxRetentionMs = Math.max(windowMs, 60 * 60 * 1000);
+        void cleanupExpiredRateLimitEvents(maxRetentionMs, globalCleanupBatchLimit).catch(() => {
+          // Non-fatal; next interval will retry
+        });
+      }
+
       if (outcome.limited) {
         res.setHeader("Retry-After", String(outcome.retryAfterSec));
         return res.status(429).json({
@@ -257,7 +329,16 @@ export function createPgRateLimiter({ prefix, windowMs, maxRequests, keyFn }: Ra
       }
 
       return next();
-    } catch (err) {
+    } catch (err: any) {
+      // Fail closed on PostgreSQL lock_timeout (55P03) or statement_timeout (57014)
+      const pgCode = err?.code ?? err?.cause?.code;
+      if (pgCode === "55P03" || pgCode === "57014") {
+        res.setHeader("Retry-After", "2");
+        return res.status(503).json({
+          error: "Service busy. Please retry shortly.",
+          retryAfterSec: 2,
+        });
+      }
       return next(err);
     }
   };

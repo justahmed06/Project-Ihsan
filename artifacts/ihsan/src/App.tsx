@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { ClerkProvider, SignIn, SignUp, Show, useClerk, useAuth } from "@clerk/react";
+import { ClerkProvider, SignIn, SignUp, useClerk, useAuth } from "@clerk/react";
 import { publishableKeyFromHost } from "@clerk/react/internal";
 import { shadcn } from "@clerk/themes";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,6 +8,7 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Ornament } from "@/design-system/SectionHeader";
 import { IhsanProvider } from "@/state/ihsan-store";
 import { AppShell } from "@/components/AppShell";
 import { ihsanApi, type UserRole } from "@/lib/api";
@@ -132,17 +133,29 @@ function ClerkQueryClientCacheInvalidator() {
   return null;
 }
 
-function HomeRoute() {
+function BrandedLoadingState({ label = "Opening your sanctuary…" }: { label?: string }) {
   return (
-    <>
-      <Show when="signed-in">
-        <Redirect to="/portal" />
-      </Show>
-      <Show when="signed-out">
-        <Welcome />
-      </Show>
-    </>
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-[calc(100dvh-10rem)] flex-col items-center justify-center gap-3 px-4 text-center"
+    >
+      <span className="grid h-12 w-12 animate-pulse place-items-center rounded-2xl bg-forest shadow-sm">
+        <Ornament size={22} />
+      </span>
+      <p className="text-sm font-medium text-forest">{label}</p>
+    </div>
   );
+}
+
+function HomeRoute() {
+  const { isLoaded, isSignedIn } = useAuth();
+
+  if (!isLoaded) {
+    return <BrandedLoadingState label="Preparing Project Ihsan…" />;
+  }
+
+  return isSignedIn ? <Redirect to="/portal" /> : <Welcome />;
 }
 
 function PortalRedirect() {
