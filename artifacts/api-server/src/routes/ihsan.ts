@@ -490,7 +490,12 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
               .select()
               .from(revisionSessionsTable)
               .where(eq(revisionSessionsTable.hafizId, hafizId))
-              .orderBy(revisionSessionsTable.scheduledDate, revisionSessionsTable.scheduledTime),
+              .orderBy(
+                revisionSessionsTable.scheduledDate,
+                revisionSessionsTable.scheduledTime,
+                revisionSessionsTable.createdAt,
+                revisionSessionsTable.id,
+              ),
             db
               .select()
               .from(roadmapItemsTable)
@@ -736,7 +741,7 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
 
         const students = await Promise.all(
           links.map(async (s) => {
-            const [paraRows, activeAssignments, upcomingSessions] = await Promise.all([
+            const [paraRows, activeAssignments, upcomingSessions, completedSessions] = await Promise.all([
               db.select().from(paraAssessmentsTable).where(eq(paraAssessmentsTable.hafizId, s.id)),
               db
                 .select()
@@ -762,6 +767,23 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
                 )
                 .orderBy(revisionSessionsTable.scheduledDate, revisionSessionsTable.scheduledTime)
                 .limit(3),
+              db
+                .select()
+                .from(revisionSessionsTable)
+                .where(
+                  and(
+                    eq(revisionSessionsTable.hafizId, s.id),
+                    eq(revisionSessionsTable.qariId, qariId),
+                    eq(revisionSessionsTable.status, "completed"),
+                  ),
+                )
+                .orderBy(
+                  desc(revisionSessionsTable.scheduledDate),
+                  desc(revisionSessionsTable.scheduledTime),
+                  desc(revisionSessionsTable.createdAt),
+                  desc(revisionSessionsTable.id),
+                )
+                .limit(1),
             ]);
 
             return {
@@ -774,6 +796,7 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
               paras: buildThirtyParasMap(paraRows, qariId),
               activeAssignment: activeAssignments[0] ?? null,
               upcomingSessions,
+              latestCompletedSession: completedSessions[0] ?? null,
             };
           }),
         );

@@ -381,7 +381,7 @@ export default function LiveQariDashboard() {
                   )}
 
                   {s.upcomingSessions.length > 0 && (
-                    <div className="space-y-2.5">
+                    <section aria-label="Upcoming private sittings" className="space-y-2.5">
                       {s.upcomingSessions.map((sess) => (
                         <div key={sess.id} className="space-y-1.5">
                           <SessionItem
@@ -417,7 +417,19 @@ export default function LiveQariDashboard() {
                           </div>
                         </div>
                       ))}
-                    </div>
+                    </section>
+                  )}
+
+                  {s.latestCompletedSession && (
+                    <section aria-label="Latest completed sitting" className="border-t border-[#E3DFD3] pt-4">
+                      <SessionItem
+                        date={s.latestCompletedSession.scheduledDate}
+                        time={s.latestCompletedSession.scheduledTime}
+                        title={s.latestCompletedSession.portionText}
+                        subtitle="Completed"
+                        mode={s.latestCompletedSession.mode}
+                      />
+                    </section>
                   )}
                 </article>
               );

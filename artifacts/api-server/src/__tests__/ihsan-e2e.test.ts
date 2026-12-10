@@ -362,6 +362,12 @@ async function runTests() {
     });
 
     await test("7. Disconnection immediately revokes Qari access while preserving Hafiz revision history", async () => {
+      const completed = await req(baseUrl, "PATCH", `/api/qari/sessions/${session1Id}`, {
+        authId: qari1Auth,
+        body: { status: "completed" },
+      });
+      assert.equal(completed.status, 200);
+
       const disc = await req(baseUrl, "POST", `/api/connections/${link1Id}/disconnect`, {
         authId: hafiz1Auth,
       });
@@ -396,6 +402,7 @@ async function runTests() {
       assert.equal(h1Overview.body.paras[8].feedback.tajwid, "Let qalqalah settle cleanly.");
       assert.equal(h1Overview.body.activeAssignment.paraNumber, 8);
       assert.equal(h1Overview.body.sessions.length, 1);
+      assert.equal(h1Overview.body.sessions[0].status, "completed");
       assert.equal(h1Overview.body.reflections.length, 1);
 
       // After disconnection, Hafiz1 can now connect to Qari2
@@ -408,6 +415,12 @@ async function runTests() {
         body: { code: q2Code.body.invitation.code },
       });
       assert.equal(reconnect.status, 201);
+
+      const newQariList = await req(baseUrl, "GET", "/api/qari/students", { authId: qari2Auth });
+      assert.equal(newQariList.status, 200);
+      const student = newQariList.body.students.find((s: any) => s.id === hafiz1Id);
+      assert.ok(student);
+      assert.equal(student.latestCompletedSession, null, "Qari2 must not see Qari1's completed sitting");
     });
 
     await test("8. Rate limiting blocks excessive invitation redemption attempts (429)", async () => {
@@ -521,6 +534,46 @@ async function runTests() {
         body: { status: "scheduled" },
       });
       assert.equal(invalidAfterCancel.status, 409);
+
+      const earlier = await req(baseUrl, "POST", `/api/qari/students/${hafiz1Id}/sessions`, {
+        authId: qari2Auth,
+        body: {
+          scheduledDate: "2026-12-20",
+          scheduledTime: "06:30",
+          portionText: "Earlier on the same day",
+          mode: "In person",
+        },
+      });
+      assert.equal(earlier.status, 201);
+      const earlierComplete = await req(baseUrl, "PATCH", `/api/qari/sessions/${earlier.body.session.id}`, {
+        authId: qari2Auth,
+        body: { status: "completed" },
+      });
+      assert.equal(earlierComplete.status, 200);
+
+      const upcoming = await req(baseUrl, "POST", `/api/qari/students/${hafiz1Id}/sessions`, {
+        authId: qari2Auth,
+        body: {
+          scheduledDate: "2026-12-22",
+          scheduledTime: "07:00",
+          portionText: "Still scheduled",
+          mode: "In person",
+        },
+      });
+      assert.equal(upcoming.status, 201);
+
+      const qariRefresh = await req(baseUrl, "GET", "/api/qari/students", { authId: qari2Auth });
+      assert.equal(qariRefresh.status, 200);
+      const student = qariRefresh.body.students.find((s: any) => s.id === hafiz1Id);
+      assert.ok(student);
+      assert.equal(student.latestCompletedSession.id, sId);
+      assert.equal(student.latestCompletedSession.status, "completed");
+      assert.deepEqual(student.upcomingSessions.map((s: any) => s.id), [upcoming.body.session.id]);
+
+      const hafizRefresh = await req(baseUrl, "GET", "/api/hafiz/overview", { authId: hafiz1Auth });
+      assert.equal(hafizRefresh.status, 200);
+      const latestCompleted = hafizRefresh.body.sessions.filter((s: any) => s.status === "completed").at(-1);
+      assert.equal(latestCompleted.id, sId);
     });
 
     await test("11. Distributed PostgreSQL rate limiting persists across independent Express instances", async () => {
