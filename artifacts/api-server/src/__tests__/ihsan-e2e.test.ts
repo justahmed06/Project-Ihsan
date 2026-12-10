@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { eq, inArray, like } from "drizzle-orm";
-import { db, usersTable, invitationCodesTable, rateLimitEventsTable } from "@workspace/db";
+import { eq, inArray, like, sql } from "drizzle-orm";
+import {
+  db,
+  pool,
+  createTransactionRunner,
+  runInTransaction,
+  usersTable,
+  invitationCodesTable,
+  rateLimitEventsTable,
+} from "@workspace/db";
 import { createApp } from "../app";
 import { cleanupExpiredRateLimitEvents } from "../lib/validation";
 
@@ -362,6 +370,12 @@ async function runTests() {
     });
 
     await test("7. Disconnection immediately revokes Qari access while preserving Hafiz revision history", async () => {
+      const completed = await req(baseUrl, "PATCH", `/api/qari/sessions/${session1Id}`, {
+        authId: qari1Auth,
+        body: { status: "completed" },
+      });
+      assert.equal(completed.status, 200);
+
       const disc = await req(baseUrl, "POST", `/api/connections/${link1Id}/disconnect`, {
         authId: hafiz1Auth,
       });
@@ -396,6 +410,7 @@ async function runTests() {
       assert.equal(h1Overview.body.paras[8].feedback.tajwid, "Let qalqalah settle cleanly.");
       assert.equal(h1Overview.body.activeAssignment.paraNumber, 8);
       assert.equal(h1Overview.body.sessions.length, 1);
+      assert.equal(h1Overview.body.sessions[0].status, "completed");
       assert.equal(h1Overview.body.reflections.length, 1);
 
       // After disconnection, Hafiz1 can now connect to Qari2
@@ -408,6 +423,12 @@ async function runTests() {
         body: { code: q2Code.body.invitation.code },
       });
       assert.equal(reconnect.status, 201);
+
+      const newQariList = await req(baseUrl, "GET", "/api/qari/students", { authId: qari2Auth });
+      assert.equal(newQariList.status, 200);
+      const student = newQariList.body.students.find((s: any) => s.id === hafiz1Id);
+      assert.ok(student);
+      assert.equal(student.latestCompletedSession, null, "Qari2 must not see Qari1's completed sitting");
     });
 
     await test("8. Rate limiting blocks excessive invitation redemption attempts (429)", async () => {
@@ -521,6 +542,46 @@ async function runTests() {
         body: { status: "scheduled" },
       });
       assert.equal(invalidAfterCancel.status, 409);
+
+      const earlier = await req(baseUrl, "POST", `/api/qari/students/${hafiz1Id}/sessions`, {
+        authId: qari2Auth,
+        body: {
+          scheduledDate: "2026-12-20",
+          scheduledTime: "06:30",
+          portionText: "Earlier on the same day",
+          mode: "In person",
+        },
+      });
+      assert.equal(earlier.status, 201);
+      const earlierComplete = await req(baseUrl, "PATCH", `/api/qari/sessions/${earlier.body.session.id}`, {
+        authId: qari2Auth,
+        body: { status: "completed" },
+      });
+      assert.equal(earlierComplete.status, 200);
+
+      const upcoming = await req(baseUrl, "POST", `/api/qari/students/${hafiz1Id}/sessions`, {
+        authId: qari2Auth,
+        body: {
+          scheduledDate: "2026-12-22",
+          scheduledTime: "07:00",
+          portionText: "Still scheduled",
+          mode: "In person",
+        },
+      });
+      assert.equal(upcoming.status, 201);
+
+      const qariRefresh = await req(baseUrl, "GET", "/api/qari/students", { authId: qari2Auth });
+      assert.equal(qariRefresh.status, 200);
+      const student = qariRefresh.body.students.find((s: any) => s.id === hafiz1Id);
+      assert.ok(student);
+      assert.equal(student.latestCompletedSession.id, sId);
+      assert.equal(student.latestCompletedSession.status, "completed");
+      assert.deepEqual(student.upcomingSessions.map((s: any) => s.id), [upcoming.body.session.id]);
+
+      const hafizRefresh = await req(baseUrl, "GET", "/api/hafiz/overview", { authId: hafiz1Auth });
+      assert.equal(hafizRefresh.status, 200);
+      const latestCompleted = hafizRefresh.body.sessions.filter((s: any) => s.status === "completed").at(-1);
+      assert.equal(latestCompleted.id, sId);
     });
 
     await test("11. Distributed PostgreSQL rate limiting persists across independent Express instances", async () => {
@@ -657,22 +718,300 @@ async function runTests() {
         burstServer.close();
       }
 
-      // Seed expired rows for an inactive bucket and verify bounded global cleanup removes them
+      // Seed expired rows for an inactive bucket and verify bounded global cleanup removes them.
+      // Each new limiter also starts an un-awaited background sweep on its first request, which may
+      // delete these rows before the explicit call does. So assert the final database state (expired
+      // rows gone, fresh rows kept), not how many rows this one call happened to delete.
       const staleBucket = `invite_redeem:${runId}_inactive_user:127.0.0.1`;
+      const freshBucket = `invite_redeem:${runId}_recent_user:127.0.0.1`;
       const staleTime = new Date(Date.now() - 2 * 60 * 60 * 1000);
       await db.insert(rateLimitEventsTable).values([
         { bucketKey: staleBucket, createdAt: staleTime },
         { bucketKey: staleBucket, createdAt: staleTime },
+        { bucketKey: freshBucket, createdAt: new Date() },
       ]);
 
       const removed = await cleanupExpiredRateLimitEvents(60 * 60 * 1000, 100);
-      assert.ok(removed >= 2, "Bounded global cleanup must remove expired inactive bucket rows");
+      assert.ok(Number.isInteger(removed) && removed >= 0 && removed <= 100, "cleanup stays within its batch bound");
 
       const remaining = await db
         .select()
         .from(rateLimitEventsTable)
         .where(eq(rateLimitEventsTable.bucketKey, staleBucket));
-      assert.equal(remaining.length, 0);
+      assert.equal(remaining.length, 0, "Bounded global cleanup must remove expired inactive bucket rows");
+
+      const kept = await db
+        .select()
+        .from(rateLimitEventsTable)
+        .where(eq(rateLimitEventsTable.bucketKey, freshBucket));
+      assert.equal(kept.length, 1, "Rows inside the retention window must be kept");
+    });
+
+    await test("15. Qari dashboard reads one snapshot: a sitting completed mid-refresh is never both upcoming and completed", async () => {
+      // Qari2 is actively connected to Hafiz1 (Test 7). Cancel their remaining scheduled sittings so the
+      // race sitting is guaranteed to be in the (limit 3) upcoming list, and date it after every
+      // completed sitting so that, once completed, it is the latest completed one.
+      for (let i = 0; i < 10; i++) {
+        const list = await req(baseUrl, "GET", "/api/qari/students", { authId: qari2Auth });
+        const pending = list.body.students.find((s: any) => s.id === hafiz1Id)?.upcomingSessions ?? [];
+        if (pending.length === 0) break;
+        for (const p of pending) {
+          const cancel = await req(baseUrl, "PATCH", `/api/qari/sessions/${p.id}`, {
+            authId: qari2Auth,
+            body: { status: "cancelled" },
+          });
+          assert.equal(cancel.status, 200);
+        }
+      }
+      const created = await req(baseUrl, "POST", `/api/qari/students/${hafiz1Id}/sessions`, {
+        authId: qari2Auth,
+        body: { scheduledDate: "2027-01-10", scheduledTime: "08:00", portionText: "Snapshot race", mode: "In person" },
+      });
+      assert.equal(created.status, 201);
+      const raceId: string = created.body.session.id;
+
+      // Deterministic interleaving, enforced at the PostgreSQL client rather than by timing:
+      //   1. the refresh's "upcoming sittings" read runs and returns (sitting still scheduled);
+      //   2. the refresh's "latest completed sitting" read is held before it is sent;
+      //   3. meanwhile the Qari completes the sitting through the real PATCH endpoint (committed);
+      //   4. the held read is released.
+      // Separate statements with separate snapshots would now report the sitting in both lists.
+      const clientProto = (pool as unknown as { Client: { prototype: { query: (...args: any[]) => any } } }).Client
+        .prototype;
+      const originalQuery = clientProto.query;
+      let armed = true;
+      let sawUpcomingRead = false;
+      let heldCompletedRead = false;
+      let markUpcomingReturned!: () => void;
+      const upcomingReturned = new Promise<void>((resolve) => (markUpcomingReturned = resolve));
+      const completionCommitted = upcomingReturned.then(async () => {
+        const done = await req(baseUrl, "PATCH", `/api/qari/sessions/${raceId}`, {
+          authId: qari2Auth,
+          body: { status: "completed" },
+        });
+        assert.equal(done.status, 200, "completion during the refresh must succeed");
+      });
+
+      const isDashboardSessionRead = (text: string, params: unknown[], status: string) =>
+        armed &&
+        /^\s*select/i.test(text) &&
+        text.includes('from "revision_sessions"') &&
+        params.includes(hafiz1Id) &&
+        params.includes(qari2Id) &&
+        params.includes(status);
+
+      clientProto.query = function (this: unknown, config: any, values?: any, callback?: any) {
+        const text: string = typeof config === "string" ? config : (config?.text ?? "");
+        const params: unknown[] = Array.isArray(values) ? values : (config?.values ?? []);
+
+        if (isDashboardSessionRead(text, params, "scheduled")) {
+          sawUpcomingRead = true;
+          if (typeof callback === "function") {
+            return originalQuery.call(this, config, values, (err: unknown, res: unknown) => {
+              callback(err, res);
+              markUpcomingReturned();
+            });
+          }
+          const result = originalQuery.call(this, config, values);
+          result.then(markUpcomingReturned, markUpcomingReturned);
+          return result;
+        }
+
+        if (isDashboardSessionRead(text, params, "completed")) {
+          armed = false;
+          heldCompletedRead = true;
+          const release = completionCommitted.catch(() => undefined);
+          if (typeof callback === "function") {
+            void release.then(() => originalQuery.call(this, config, values, callback));
+            return undefined;
+          }
+          return release.then(() => originalQuery.call(this, config, values));
+        }
+
+        return originalQuery.call(this, config, values, callback);
+      };
+
+      let racedRefresh: TestResponse;
+      try {
+        racedRefresh = await Promise.race([
+          req(baseUrl, "GET", "/api/qari/students", { authId: qari2Auth }),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("raced refresh timed out")), 15_000)),
+        ]);
+        await completionCommitted;
+      } finally {
+        clientProto.query = originalQuery;
+      }
+
+      assert.ok(sawUpcomingRead && heldCompletedRead, "the interleaving was not exercised");
+      assert.equal(racedRefresh.status, 200);
+      const raced = racedRefresh.body.students.find((s: any) => s.id === hafiz1Id);
+      assert.ok(raced);
+      const inUpcoming = raced.upcomingSessions.some((s: any) => s.id === raceId);
+      const isLatestCompleted = raced.latestCompletedSession?.id === raceId;
+      assert.ok(
+        !(inUpcoming && isLatestCompleted),
+        "the same sitting was returned as both upcoming and latest completed",
+      );
+      assert.ok(inUpcoming, "the refresh reflects the snapshot taken before the completion committed");
+
+      // The next refresh sees the committed completion, and only as completed.
+      const after = await req(baseUrl, "GET", "/api/qari/students", { authId: qari2Auth });
+      const settled = after.body.students.find((s: any) => s.id === hafiz1Id);
+      assert.equal(settled.latestCompletedSession?.id, raceId);
+      assert.ok(!settled.upcomingSessions.some((s: any) => s.id === raceId));
+
+      // The Hafiz dashboard derives both lists from one statement, so it is consistent too.
+      const hafizView = await req(baseUrl, "GET", "/api/hafiz/overview", { authId: hafiz1Auth });
+      const raceRows = hafizView.body.sessions.filter((s: any) => s.id === raceId);
+      assert.equal(raceRows.length, 1);
+      assert.equal(raceRows[0].status, "completed");
+    });
+
+    await test("16. Transaction runner always releases its connection, including when BEGIN fails", async () => {
+      // One-connection pool whose client fails the next BEGIN or ROLLBACK on demand. Any connection
+      // leaked by a failed transaction makes the following checkout time out.
+      const PoolClass = (pool as any).constructor;
+      const BaseClient = (pool as any).Client;
+      let failNext: "begin" | "rollback" | null = null;
+      class FaultInjectingClient extends BaseClient {
+        query(config: any, values?: any, callback?: any) {
+          const text: string = typeof config === "string" ? config : (config?.text ?? "");
+          if (failNext && new RegExp(`^\\s*${failNext}\\b`, "i").test(text)) {
+            const failed = failNext;
+            failNext = null;
+            return Promise.reject(new Error(`injected ${failed.toUpperCase()} failure`));
+          }
+          return super.query(config, values, callback);
+        }
+      }
+      const singlePool = new PoolClass({
+        connectionString: process.env.DATABASE_URL,
+        max: 1,
+        connectionTimeoutMillis: 2000,
+        Client: FaultInjectingClient,
+      });
+      const runSingle = createTransactionRunner(singlePool);
+      // drizzle wraps driver errors (DrizzleQueryError) and keeps the original in `cause`.
+      const causedBy = (pattern: RegExp) => (err: unknown) => {
+        for (let e: any = err; e; e = e.cause) if (pattern.test(String(e.message))) return true;
+        return false;
+      };
+      const snapshot = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
+      const checkoutSucceeds = async () => {
+        const client = await singlePool.connect();
+        client.release();
+      };
+
+      try {
+        // BEGIN fails: the error surfaces, the connection is destroyed (not left checked out), next checkout succeeds.
+        failNext = "begin";
+        await assert.rejects(runSingle(async () => "unreachable", snapshot), causedBy(/injected BEGIN failure/));
+        assert.equal(singlePool.totalCount, 0, "connection that failed BEGIN must be released and discarded");
+        await checkoutSucceeds();
+
+        // The callback throws and ROLLBACK succeeds: the caller sees the callback's error, the clean connection is reused.
+        await assert.rejects(
+          runSingle(async (tx) => {
+            await tx.execute(sql`select 1`);
+            throw new Error("callback failure");
+          }, snapshot),
+          causedBy(/^callback failure$/),
+        );
+        assert.equal(singlePool.totalCount, 1);
+        assert.equal(singlePool.idleCount, 1, "cleanly rolled-back connection returns to the pool");
+
+        // ROLLBACK fails: the connection's state is unknown, so it is discarded; next checkout succeeds.
+        failNext = "rollback";
+        await assert.rejects(
+          runSingle(async () => {
+            throw new Error("callback failure before broken rollback");
+          }, snapshot),
+          causedBy(/injected ROLLBACK failure/),
+        );
+        assert.equal(singlePool.totalCount, 0, "connection that failed ROLLBACK must be discarded");
+        await checkoutSucceeds();
+
+        // Snapshot guarantees are unchanged: the runner opens REPEATABLE READ, READ ONLY transactions.
+        const settings = await runSingle(
+          (tx) =>
+            tx.execute(
+              sql`select current_setting('transaction_isolation') as iso, current_setting('transaction_read_only') as ro`,
+            ),
+          snapshot,
+        );
+        assert.equal(settings.rows[0].iso, "repeatable read");
+        assert.equal(settings.rows[0].ro, "on");
+        await assert.rejects(
+          runSingle((tx) => tx.execute(sql`create temporary table ihsan_write_probe (id int)`), snapshot),
+          causedBy(/read-only transaction/),
+        );
+        assert.equal(singlePool.idleCount, 1);
+      } finally {
+        await singlePool.end();
+      }
+
+      // The shared pool is not exhausted by the app's own transactions after the suite.
+      const sharedCheck = await Promise.race([
+        pool.connect().then((c) => (c.release(), "ok")),
+        new Promise((resolve) => setTimeout(() => resolve("timeout"), 3000)),
+      ]);
+      assert.equal(sharedCheck, "ok");
+      assert.equal(pool.waitingCount, 0);
+    });
+
+    await test("17. A connection dropped by the server fails the request without crashing the process", async () => {
+      // Real server-side terminations (pg_terminate_backend), not injected errors. Without a listener,
+      // node-postgres's 'error' event would throw and end this test process, failing the whole suite.
+      const AdminClient = (pool as any).Client;
+      const admin = new AdminClient({ connectionString: process.env.DATABASE_URL });
+      await admin.connect();
+      const terminate = (pid: number) => admin.query("select pg_terminate_backend($1)", [pid]);
+      const causedBy = (pattern: RegExp) => (err: unknown) => {
+        const chain: string[] = [];
+        for (let e: any = err; e; e = e.cause) chain.push(String(e.message).split("\n")[0]);
+        if (chain.some((m) => pattern.test(m))) return true;
+        throw new assert.AssertionError({ message: `unexpected error chain: ${chain.join(" <- ")}` });
+      };
+
+      try {
+        assert.ok(pool.listenerCount("error") > 0, "shared pool must handle errors from idle connections");
+
+        // 1. The backend is terminated while the transaction is running a statement.
+        let txPid = 0;
+        let kill: Promise<unknown> = Promise.resolve();
+        await assert.rejects(
+          runInTransaction(async (tx) => {
+            txPid = Number((await tx.execute(sql`select pg_backend_pid() as pid`)).rows[0].pid);
+            const sleeping = tx.execute(sql`select pg_sleep(5)`);
+            kill = new Promise((resolve) => setTimeout(resolve, 200)).then(() => terminate(txPid));
+            await sleeping;
+          }),
+          // Depending on platform timing the caller sees the server's termination notice, a reset
+          // socket, or drizzle's failed ROLLBACK on the dead connection (which replaces the original).
+          causedBy(/terminating connection|Connection terminated|not queryable|ECONNRESET/i),
+        );
+        await kill;
+        // The broken connection was discarded: the next transaction runs on a different backend.
+        const next = await runInTransaction((tx) => tx.execute(sql`select pg_backend_pid() as pid`));
+        assert.notEqual(Number(next.rows[0].pid), txPid, "a dropped connection must not be reused");
+
+        // 2. An idle pooled connection is terminated by the server.
+        const idle = await pool.connect();
+        const idlePid = Number((await idle.query("select pg_backend_pid() as pid")).rows[0].pid);
+        idle.release();
+        await terminate(idlePid);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const ok = await db.execute(sql`select 1 as ok`);
+        assert.equal(ok.rows[0].ok, 1, "the pool recovers with a new connection");
+
+        // 3. The API keeps serving after both drops.
+        const health = await req(baseUrl, "GET", "/api/healthz");
+        assert.equal(health.status, 200);
+        const dashboard = await req(baseUrl, "GET", "/api/qari/students", { authId: qari2Auth });
+        assert.equal(dashboard.status, 200);
+      } finally {
+        await admin.end();
+      }
     });
   } finally {
     server.close();

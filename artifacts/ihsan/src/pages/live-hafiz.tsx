@@ -116,6 +116,7 @@ export default function LiveHafizDashboard() {
   const selectedParaMeta = openPara ? PARAS.find((p) => p.number === openPara) : null;
   const selectedRecord = openPara ? data.paras[openPara] : null;
   const upcomingSessions = data.sessions.filter((s) => s.status === "scheduled");
+  const latestCompletedSession = data.sessions.filter((s) => s.status === "completed").at(-1);
 
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-8 md:px-8">
@@ -255,7 +256,7 @@ export default function LiveHafizDashboard() {
 
         <section className="rounded-3xl border border-[#E3DFD3] bg-card p-5 sm:p-6">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-gold-text">Upcoming private sittings</p>
-          <div className="mt-3 space-y-3">
+          <section aria-label="Upcoming private sittings" className="mt-3 space-y-3">
             {upcomingSessions.length > 0 ? (
               upcomingSessions.map((s) => (
                 <div key={s.id} className="space-y-2">
@@ -284,7 +285,18 @@ export default function LiveHafizDashboard() {
                 description="Your Qari can schedule your next recitation sitting with an external meeting link."
               />
             )}
-          </div>
+          </section>
+          {latestCompletedSession && (
+            <section aria-label="Latest completed sitting" className="mt-4 border-t border-[#E3DFD3] pt-4">
+              <SessionItem
+                date={latestCompletedSession.scheduledDate}
+                time={latestCompletedSession.scheduledTime}
+                title={latestCompletedSession.portionText}
+                subtitle={`Completed · with ${latestCompletedSession.qariName}`}
+                mode={latestCompletedSession.mode}
+              />
+            </section>
+          )}
         </section>
       </div>
 

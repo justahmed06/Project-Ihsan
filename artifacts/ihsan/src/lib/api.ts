@@ -105,6 +105,7 @@ export interface QariStudentSummary {
   paras: Record<number, ApiParaRecord>;
   activeAssignment: ApiAssignment | null;
   upcomingSessions: ApiSession[];
+  latestCompletedSession: ApiSession | null;
 }
 
 export interface InvitationCodeItem {

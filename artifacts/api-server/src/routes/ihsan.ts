@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
 import {
   db,
+  runInTransaction,
   usersTable,
   invitationCodesTable,
   qariStudentLinksTable,
@@ -305,7 +306,7 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
         const hafizId = req.ihsanUser!.id;
         const code = parsed.data.code;
 
-        const outcome = await db.transaction(async (tx) => {
+        const outcome = await runInTransaction(async (tx) => {
           // 1. Enforce strictly one active Qari per Hafiz
           const [existingActive] = await tx
             .select()
@@ -490,7 +491,12 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
               .select()
               .from(revisionSessionsTable)
               .where(eq(revisionSessionsTable.hafizId, hafizId))
-              .orderBy(revisionSessionsTable.scheduledDate, revisionSessionsTable.scheduledTime),
+              .orderBy(
+                revisionSessionsTable.scheduledDate,
+                revisionSessionsTable.scheduledTime,
+                revisionSessionsTable.createdAt,
+                revisionSessionsTable.id,
+              ),
             db
               .select()
               .from(roadmapItemsTable)
@@ -715,30 +721,42 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
     async (req, res, next) => {
       try {
         const qariId = req.ihsanUser!.id;
-        const links = await db
-          .select({
-            linkId: qariStudentLinksTable.id,
-            connectedAt: qariStudentLinksTable.connectedAt,
-            id: usersTable.id,
-            displayName: usersTable.displayName,
-            city: usersTable.city,
-            focusTag: usersTable.focusTag,
-          })
-          .from(qariStudentLinksTable)
-          .innerJoin(usersTable, eq(usersTable.id, qariStudentLinksTable.hafizId))
-          .where(
-            and(
-              eq(qariStudentLinksTable.qariId, qariId),
-              eq(qariStudentLinksTable.status, "active"),
-            ),
-          )
-          .orderBy(desc(qariStudentLinksTable.connectedAt));
 
-        const students = await Promise.all(
-          links.map(async (s) => {
-            const [paraRows, activeAssignments, upcomingSessions] = await Promise.all([
-              db.select().from(paraAssessmentsTable).where(eq(paraAssessmentsTable.hafizId, s.id)),
-              db
+        // Read the whole dashboard from one PostgreSQL snapshot. Under READ COMMITTED every
+        // statement takes its own snapshot, so a sitting completed between the "upcoming" and
+        // "latest completed" reads could be returned in both lists. REPEATABLE READ fixes the
+        // snapshot at the transaction's first statement; a READ ONLY transaction cannot fail
+        // with a serialization error, so no retry is needed.
+        const students = await runInTransaction(
+          async (tx) => {
+            const links = await tx
+              .select({
+                linkId: qariStudentLinksTable.id,
+                connectedAt: qariStudentLinksTable.connectedAt,
+                id: usersTable.id,
+                displayName: usersTable.displayName,
+                city: usersTable.city,
+                focusTag: usersTable.focusTag,
+              })
+              .from(qariStudentLinksTable)
+              .innerJoin(usersTable, eq(usersTable.id, qariStudentLinksTable.hafizId))
+              .where(
+                and(
+                  eq(qariStudentLinksTable.qariId, qariId),
+                  eq(qariStudentLinksTable.status, "active"),
+                ),
+              )
+              .orderBy(desc(qariStudentLinksTable.connectedAt));
+
+            // A transaction holds a single connection, so its statements are issued one at a time
+            // (node-postgres deprecates overlapping queries on one client).
+            const result = [];
+            for (const s of links) {
+              const paraRows = await tx
+                .select()
+                .from(paraAssessmentsTable)
+                .where(eq(paraAssessmentsTable.hafizId, s.id));
+              const activeAssignments = await tx
                 .select()
                 .from(revisionAssignmentsTable)
                 .where(
@@ -749,8 +767,8 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
                   ),
                 )
                 .orderBy(desc(revisionAssignmentsTable.assignedAt))
-                .limit(1),
-              db
+                .limit(1);
+              const upcomingSessions = await tx
                 .select()
                 .from(revisionSessionsTable)
                 .where(
@@ -761,21 +779,41 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
                   ),
                 )
                 .orderBy(revisionSessionsTable.scheduledDate, revisionSessionsTable.scheduledTime)
-                .limit(3),
-            ]);
+                .limit(3);
+              const completedSessions = await tx
+                .select()
+                .from(revisionSessionsTable)
+                .where(
+                  and(
+                    eq(revisionSessionsTable.hafizId, s.id),
+                    eq(revisionSessionsTable.qariId, qariId),
+                    eq(revisionSessionsTable.status, "completed"),
+                  ),
+                )
+                .orderBy(
+                  desc(revisionSessionsTable.scheduledDate),
+                  desc(revisionSessionsTable.scheduledTime),
+                  desc(revisionSessionsTable.createdAt),
+                  desc(revisionSessionsTable.id),
+                )
+                .limit(1);
 
-            return {
-              linkId: s.linkId,
-              connectedAt: s.connectedAt,
-              id: s.id,
-              displayName: s.displayName,
-              city: s.city,
-              focusTag: s.focusTag,
-              paras: buildThirtyParasMap(paraRows, qariId),
-              activeAssignment: activeAssignments[0] ?? null,
-              upcomingSessions,
-            };
-          }),
+              result.push({
+                linkId: s.linkId,
+                connectedAt: s.connectedAt,
+                id: s.id,
+                displayName: s.displayName,
+                city: s.city,
+                focusTag: s.focusTag,
+                paras: buildThirtyParasMap(paraRows, qariId),
+                activeAssignment: activeAssignments[0] ?? null,
+                upcomingSessions,
+                latestCompletedSession: completedSessions[0] ?? null,
+              });
+            }
+            return result;
+          },
+          { isolationLevel: "repeatable read", accessMode: "read only" },
         );
 
         return res.json({ students });
@@ -927,7 +965,7 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
           return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid assignment" });
         }
 
-        const created = await db.transaction(async (tx) => {
+        const created = await runInTransaction(async (tx) => {
           await tx
             .update(revisionAssignmentsTable)
             .set({ isActive: false })
