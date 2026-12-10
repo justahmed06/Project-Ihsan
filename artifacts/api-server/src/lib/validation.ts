@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { z } from "zod";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 import type { Request, Response, NextFunction } from "express";
-import { db, rateLimitEventsTable } from "@workspace/db";
+import { db, rateLimitEventsTable, runInTransaction } from "@workspace/db";
 
 export const ROLES = ["hafiz", "qari"] as const;
 export type UserRole = (typeof ROLES)[number];
@@ -264,7 +264,7 @@ export function createPgRateLimiter({
       const now = new Date();
       const cutoff = new Date(now.getTime() - windowMs);
 
-      const outcome = await db.transaction(async (tx) => {
+      const outcome = await runInTransaction(async (tx) => {
         // Bounded lock and statement waits prevent connection pool starvation under contention
         await tx.execute(sql`SET LOCAL lock_timeout = '2000ms'`);
         await tx.execute(sql`SET LOCAL statement_timeout = '3000ms'`);
