@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { eq, inArray, like } from "drizzle-orm";
-import { db, usersTable, invitationCodesTable, rateLimitEventsTable } from "@workspace/db";
+import { db, pool, usersTable, invitationCodesTable, rateLimitEventsTable } from "@workspace/db";
 import { createApp } from "../app";
 import { cleanupExpiredRateLimitEvents } from "../lib/validation";
 
@@ -726,6 +726,126 @@ async function runTests() {
         .from(rateLimitEventsTable)
         .where(eq(rateLimitEventsTable.bucketKey, staleBucket));
       assert.equal(remaining.length, 0);
+    });
+
+    await test("15. Qari dashboard reads one snapshot: a sitting completed mid-refresh is never both upcoming and completed", async () => {
+      // Qari2 is actively connected to Hafiz1 (Test 7). Cancel their remaining scheduled sittings so the
+      // race sitting is guaranteed to be in the (limit 3) upcoming list, and date it after every
+      // completed sitting so that, once completed, it is the latest completed one.
+      for (let i = 0; i < 10; i++) {
+        const list = await req(baseUrl, "GET", "/api/qari/students", { authId: qari2Auth });
+        const pending = list.body.students.find((s: any) => s.id === hafiz1Id)?.upcomingSessions ?? [];
+        if (pending.length === 0) break;
+        for (const p of pending) {
+          const cancel = await req(baseUrl, "PATCH", `/api/qari/sessions/${p.id}`, {
+            authId: qari2Auth,
+            body: { status: "cancelled" },
+          });
+          assert.equal(cancel.status, 200);
+        }
+      }
+      const created = await req(baseUrl, "POST", `/api/qari/students/${hafiz1Id}/sessions`, {
+        authId: qari2Auth,
+        body: { scheduledDate: "2027-01-10", scheduledTime: "08:00", portionText: "Snapshot race", mode: "In person" },
+      });
+      assert.equal(created.status, 201);
+      const raceId: string = created.body.session.id;
+
+      // Deterministic interleaving, enforced at the PostgreSQL client rather than by timing:
+      //   1. the refresh's "upcoming sittings" read runs and returns (sitting still scheduled);
+      //   2. the refresh's "latest completed sitting" read is held before it is sent;
+      //   3. meanwhile the Qari completes the sitting through the real PATCH endpoint (committed);
+      //   4. the held read is released.
+      // Separate statements with separate snapshots would now report the sitting in both lists.
+      const clientProto = (pool as unknown as { Client: { prototype: { query: (...args: any[]) => any } } }).Client
+        .prototype;
+      const originalQuery = clientProto.query;
+      let armed = true;
+      let sawUpcomingRead = false;
+      let heldCompletedRead = false;
+      let markUpcomingReturned!: () => void;
+      const upcomingReturned = new Promise<void>((resolve) => (markUpcomingReturned = resolve));
+      const completionCommitted = upcomingReturned.then(async () => {
+        const done = await req(baseUrl, "PATCH", `/api/qari/sessions/${raceId}`, {
+          authId: qari2Auth,
+          body: { status: "completed" },
+        });
+        assert.equal(done.status, 200, "completion during the refresh must succeed");
+      });
+
+      const isDashboardSessionRead = (text: string, params: unknown[], status: string) =>
+        armed &&
+        /^\s*select/i.test(text) &&
+        text.includes('from "revision_sessions"') &&
+        params.includes(hafiz1Id) &&
+        params.includes(qari2Id) &&
+        params.includes(status);
+
+      clientProto.query = function (this: unknown, config: any, values?: any, callback?: any) {
+        const text: string = typeof config === "string" ? config : (config?.text ?? "");
+        const params: unknown[] = Array.isArray(values) ? values : (config?.values ?? []);
+
+        if (isDashboardSessionRead(text, params, "scheduled")) {
+          sawUpcomingRead = true;
+          if (typeof callback === "function") {
+            return originalQuery.call(this, config, values, (err: unknown, res: unknown) => {
+              callback(err, res);
+              markUpcomingReturned();
+            });
+          }
+          const result = originalQuery.call(this, config, values);
+          result.then(markUpcomingReturned, markUpcomingReturned);
+          return result;
+        }
+
+        if (isDashboardSessionRead(text, params, "completed")) {
+          armed = false;
+          heldCompletedRead = true;
+          const release = completionCommitted.catch(() => undefined);
+          if (typeof callback === "function") {
+            void release.then(() => originalQuery.call(this, config, values, callback));
+            return undefined;
+          }
+          return release.then(() => originalQuery.call(this, config, values));
+        }
+
+        return originalQuery.call(this, config, values, callback);
+      };
+
+      let racedRefresh: TestResponse;
+      try {
+        racedRefresh = await Promise.race([
+          req(baseUrl, "GET", "/api/qari/students", { authId: qari2Auth }),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("raced refresh timed out")), 15_000)),
+        ]);
+        await completionCommitted;
+      } finally {
+        clientProto.query = originalQuery;
+      }
+
+      assert.ok(sawUpcomingRead && heldCompletedRead, "the interleaving was not exercised");
+      assert.equal(racedRefresh.status, 200);
+      const raced = racedRefresh.body.students.find((s: any) => s.id === hafiz1Id);
+      assert.ok(raced);
+      const inUpcoming = raced.upcomingSessions.some((s: any) => s.id === raceId);
+      const isLatestCompleted = raced.latestCompletedSession?.id === raceId;
+      assert.ok(
+        !(inUpcoming && isLatestCompleted),
+        "the same sitting was returned as both upcoming and latest completed",
+      );
+      assert.ok(inUpcoming, "the refresh reflects the snapshot taken before the completion committed");
+
+      // The next refresh sees the committed completion, and only as completed.
+      const after = await req(baseUrl, "GET", "/api/qari/students", { authId: qari2Auth });
+      const settled = after.body.students.find((s: any) => s.id === hafiz1Id);
+      assert.equal(settled.latestCompletedSession?.id, raceId);
+      assert.ok(!settled.upcomingSessions.some((s: any) => s.id === raceId));
+
+      // The Hafiz dashboard derives both lists from one statement, so it is consistent too.
+      const hafizView = await req(baseUrl, "GET", "/api/hafiz/overview", { authId: hafiz1Auth });
+      const raceRows = hafizView.body.sessions.filter((s: any) => s.id === raceId);
+      assert.equal(raceRows.length, 1);
+      assert.equal(raceRows[0].status, "completed");
     });
   } finally {
     server.close();

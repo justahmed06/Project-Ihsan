@@ -720,30 +720,42 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
     async (req, res, next) => {
       try {
         const qariId = req.ihsanUser!.id;
-        const links = await db
-          .select({
-            linkId: qariStudentLinksTable.id,
-            connectedAt: qariStudentLinksTable.connectedAt,
-            id: usersTable.id,
-            displayName: usersTable.displayName,
-            city: usersTable.city,
-            focusTag: usersTable.focusTag,
-          })
-          .from(qariStudentLinksTable)
-          .innerJoin(usersTable, eq(usersTable.id, qariStudentLinksTable.hafizId))
-          .where(
-            and(
-              eq(qariStudentLinksTable.qariId, qariId),
-              eq(qariStudentLinksTable.status, "active"),
-            ),
-          )
-          .orderBy(desc(qariStudentLinksTable.connectedAt));
 
-        const students = await Promise.all(
-          links.map(async (s) => {
-            const [paraRows, activeAssignments, upcomingSessions, completedSessions] = await Promise.all([
-              db.select().from(paraAssessmentsTable).where(eq(paraAssessmentsTable.hafizId, s.id)),
-              db
+        // Read the whole dashboard from one PostgreSQL snapshot. Under READ COMMITTED every
+        // statement takes its own snapshot, so a sitting completed between the "upcoming" and
+        // "latest completed" reads could be returned in both lists. REPEATABLE READ fixes the
+        // snapshot at the transaction's first statement; a READ ONLY transaction cannot fail
+        // with a serialization error, so no retry is needed.
+        const students = await db.transaction(
+          async (tx) => {
+            const links = await tx
+              .select({
+                linkId: qariStudentLinksTable.id,
+                connectedAt: qariStudentLinksTable.connectedAt,
+                id: usersTable.id,
+                displayName: usersTable.displayName,
+                city: usersTable.city,
+                focusTag: usersTable.focusTag,
+              })
+              .from(qariStudentLinksTable)
+              .innerJoin(usersTable, eq(usersTable.id, qariStudentLinksTable.hafizId))
+              .where(
+                and(
+                  eq(qariStudentLinksTable.qariId, qariId),
+                  eq(qariStudentLinksTable.status, "active"),
+                ),
+              )
+              .orderBy(desc(qariStudentLinksTable.connectedAt));
+
+            // A transaction holds a single connection, so its statements are issued one at a time
+            // (node-postgres deprecates overlapping queries on one client).
+            const result = [];
+            for (const s of links) {
+              const paraRows = await tx
+                .select()
+                .from(paraAssessmentsTable)
+                .where(eq(paraAssessmentsTable.hafizId, s.id));
+              const activeAssignments = await tx
                 .select()
                 .from(revisionAssignmentsTable)
                 .where(
@@ -754,8 +766,8 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
                   ),
                 )
                 .orderBy(desc(revisionAssignmentsTable.assignedAt))
-                .limit(1),
-              db
+                .limit(1);
+              const upcomingSessions = await tx
                 .select()
                 .from(revisionSessionsTable)
                 .where(
@@ -766,8 +778,8 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
                   ),
                 )
                 .orderBy(revisionSessionsTable.scheduledDate, revisionSessionsTable.scheduledTime)
-                .limit(3),
-              db
+                .limit(3);
+              const completedSessions = await tx
                 .select()
                 .from(revisionSessionsTable)
                 .where(
@@ -783,22 +795,24 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
                   desc(revisionSessionsTable.createdAt),
                   desc(revisionSessionsTable.id),
                 )
-                .limit(1),
-            ]);
+                .limit(1);
 
-            return {
-              linkId: s.linkId,
-              connectedAt: s.connectedAt,
-              id: s.id,
-              displayName: s.displayName,
-              city: s.city,
-              focusTag: s.focusTag,
-              paras: buildThirtyParasMap(paraRows, qariId),
-              activeAssignment: activeAssignments[0] ?? null,
-              upcomingSessions,
-              latestCompletedSession: completedSessions[0] ?? null,
-            };
-          }),
+              result.push({
+                linkId: s.linkId,
+                connectedAt: s.connectedAt,
+                id: s.id,
+                displayName: s.displayName,
+                city: s.city,
+                focusTag: s.focusTag,
+                paras: buildThirtyParasMap(paraRows, qariId),
+                activeAssignment: activeAssignments[0] ?? null,
+                upcomingSessions,
+                latestCompletedSession: completedSessions[0] ?? null,
+              });
+            }
+            return result;
+          },
+          { isolationLevel: "repeatable read", accessMode: "read only" },
         );
 
         return res.json({ students });
