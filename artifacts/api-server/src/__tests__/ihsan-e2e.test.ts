@@ -6,6 +6,7 @@ import {
   db,
   pool,
   createTransactionRunner,
+  runInTransaction,
   usersTable,
   invitationCodesTable,
   rateLimitEventsTable,
@@ -956,6 +957,61 @@ async function runTests() {
       ]);
       assert.equal(sharedCheck, "ok");
       assert.equal(pool.waitingCount, 0);
+    });
+
+    await test("17. A connection dropped by the server fails the request without crashing the process", async () => {
+      // Real server-side terminations (pg_terminate_backend), not injected errors. Without a listener,
+      // node-postgres's 'error' event would throw and end this test process, failing the whole suite.
+      const AdminClient = (pool as any).Client;
+      const admin = new AdminClient({ connectionString: process.env.DATABASE_URL });
+      await admin.connect();
+      const terminate = (pid: number) => admin.query("select pg_terminate_backend($1)", [pid]);
+      const causedBy = (pattern: RegExp) => (err: unknown) => {
+        const chain: string[] = [];
+        for (let e: any = err; e; e = e.cause) chain.push(String(e.message).split("\n")[0]);
+        if (chain.some((m) => pattern.test(m))) return true;
+        throw new assert.AssertionError({ message: `unexpected error chain: ${chain.join(" <- ")}` });
+      };
+
+      try {
+        assert.ok(pool.listenerCount("error") > 0, "shared pool must handle errors from idle connections");
+
+        // 1. The backend is terminated while the transaction is running a statement.
+        let txPid = 0;
+        let kill: Promise<unknown> = Promise.resolve();
+        await assert.rejects(
+          runInTransaction(async (tx) => {
+            txPid = Number((await tx.execute(sql`select pg_backend_pid() as pid`)).rows[0].pid);
+            const sleeping = tx.execute(sql`select pg_sleep(5)`);
+            kill = new Promise((resolve) => setTimeout(resolve, 200)).then(() => terminate(txPid));
+            await sleeping;
+          }),
+          // Depending on platform timing the caller sees the server's termination notice, a reset
+          // socket, or drizzle's failed ROLLBACK on the dead connection (which replaces the original).
+          causedBy(/terminating connection|Connection terminated|not queryable|ECONNRESET/i),
+        );
+        await kill;
+        // The broken connection was discarded: the next transaction runs on a different backend.
+        const next = await runInTransaction((tx) => tx.execute(sql`select pg_backend_pid() as pid`));
+        assert.notEqual(Number(next.rows[0].pid), txPid, "a dropped connection must not be reused");
+
+        // 2. An idle pooled connection is terminated by the server.
+        const idle = await pool.connect();
+        const idlePid = Number((await idle.query("select pg_backend_pid() as pid")).rows[0].pid);
+        idle.release();
+        await terminate(idlePid);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const ok = await db.execute(sql`select 1 as ok`);
+        assert.equal(ok.rows[0].ok, 1, "the pool recovers with a new connection");
+
+        // 3. The API keeps serving after both drops.
+        const health = await req(baseUrl, "GET", "/api/healthz");
+        assert.equal(health.status, 200);
+        const dashboard = await req(baseUrl, "GET", "/api/qari/students", { authId: qari2Auth });
+        assert.equal(dashboard.status, 200);
+      } finally {
+        await admin.end();
+      }
     });
   } finally {
     server.close();
