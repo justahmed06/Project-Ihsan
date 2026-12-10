@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { eq, inArray, like } from "drizzle-orm";
-import { db, pool, usersTable, invitationCodesTable, rateLimitEventsTable } from "@workspace/db";
+import { eq, inArray, like, sql } from "drizzle-orm";
+import {
+  db,
+  pool,
+  createTransactionRunner,
+  usersTable,
+  invitationCodesTable,
+  rateLimitEventsTable,
+} from "@workspace/db";
 import { createApp } from "../app";
 import { cleanupExpiredRateLimitEvents } from "../lib/validation";
 
@@ -710,22 +717,33 @@ async function runTests() {
         burstServer.close();
       }
 
-      // Seed expired rows for an inactive bucket and verify bounded global cleanup removes them
+      // Seed expired rows for an inactive bucket and verify bounded global cleanup removes them.
+      // Each new limiter also starts an un-awaited background sweep on its first request, which may
+      // delete these rows before the explicit call does. So assert the final database state (expired
+      // rows gone, fresh rows kept), not how many rows this one call happened to delete.
       const staleBucket = `invite_redeem:${runId}_inactive_user:127.0.0.1`;
+      const freshBucket = `invite_redeem:${runId}_recent_user:127.0.0.1`;
       const staleTime = new Date(Date.now() - 2 * 60 * 60 * 1000);
       await db.insert(rateLimitEventsTable).values([
         { bucketKey: staleBucket, createdAt: staleTime },
         { bucketKey: staleBucket, createdAt: staleTime },
+        { bucketKey: freshBucket, createdAt: new Date() },
       ]);
 
       const removed = await cleanupExpiredRateLimitEvents(60 * 60 * 1000, 100);
-      assert.ok(removed >= 2, "Bounded global cleanup must remove expired inactive bucket rows");
+      assert.ok(Number.isInteger(removed) && removed >= 0 && removed <= 100, "cleanup stays within its batch bound");
 
       const remaining = await db
         .select()
         .from(rateLimitEventsTable)
         .where(eq(rateLimitEventsTable.bucketKey, staleBucket));
-      assert.equal(remaining.length, 0);
+      assert.equal(remaining.length, 0, "Bounded global cleanup must remove expired inactive bucket rows");
+
+      const kept = await db
+        .select()
+        .from(rateLimitEventsTable)
+        .where(eq(rateLimitEventsTable.bucketKey, freshBucket));
+      assert.equal(kept.length, 1, "Rows inside the retention window must be kept");
     });
 
     await test("15. Qari dashboard reads one snapshot: a sitting completed mid-refresh is never both upcoming and completed", async () => {
@@ -846,6 +864,98 @@ async function runTests() {
       const raceRows = hafizView.body.sessions.filter((s: any) => s.id === raceId);
       assert.equal(raceRows.length, 1);
       assert.equal(raceRows[0].status, "completed");
+    });
+
+    await test("16. Transaction runner always releases its connection, including when BEGIN fails", async () => {
+      // One-connection pool whose client fails the next BEGIN or ROLLBACK on demand. Any connection
+      // leaked by a failed transaction makes the following checkout time out.
+      const PoolClass = (pool as any).constructor;
+      const BaseClient = (pool as any).Client;
+      let failNext: "begin" | "rollback" | null = null;
+      class FaultInjectingClient extends BaseClient {
+        query(config: any, values?: any, callback?: any) {
+          const text: string = typeof config === "string" ? config : (config?.text ?? "");
+          if (failNext && new RegExp(`^\\s*${failNext}\\b`, "i").test(text)) {
+            const failed = failNext;
+            failNext = null;
+            return Promise.reject(new Error(`injected ${failed.toUpperCase()} failure`));
+          }
+          return super.query(config, values, callback);
+        }
+      }
+      const singlePool = new PoolClass({
+        connectionString: process.env.DATABASE_URL,
+        max: 1,
+        connectionTimeoutMillis: 2000,
+        Client: FaultInjectingClient,
+      });
+      const runSingle = createTransactionRunner(singlePool);
+      // drizzle wraps driver errors (DrizzleQueryError) and keeps the original in `cause`.
+      const causedBy = (pattern: RegExp) => (err: unknown) => {
+        for (let e: any = err; e; e = e.cause) if (pattern.test(String(e.message))) return true;
+        return false;
+      };
+      const snapshot = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
+      const checkoutSucceeds = async () => {
+        const client = await singlePool.connect();
+        client.release();
+      };
+
+      try {
+        // BEGIN fails: the error surfaces, the connection is destroyed (not left checked out), next checkout succeeds.
+        failNext = "begin";
+        await assert.rejects(runSingle(async () => "unreachable", snapshot), causedBy(/injected BEGIN failure/));
+        assert.equal(singlePool.totalCount, 0, "connection that failed BEGIN must be released and discarded");
+        await checkoutSucceeds();
+
+        // The callback throws and ROLLBACK succeeds: the caller sees the callback's error, the clean connection is reused.
+        await assert.rejects(
+          runSingle(async (tx) => {
+            await tx.execute(sql`select 1`);
+            throw new Error("callback failure");
+          }, snapshot),
+          causedBy(/^callback failure$/),
+        );
+        assert.equal(singlePool.totalCount, 1);
+        assert.equal(singlePool.idleCount, 1, "cleanly rolled-back connection returns to the pool");
+
+        // ROLLBACK fails: the connection's state is unknown, so it is discarded; next checkout succeeds.
+        failNext = "rollback";
+        await assert.rejects(
+          runSingle(async () => {
+            throw new Error("callback failure before broken rollback");
+          }, snapshot),
+          causedBy(/injected ROLLBACK failure/),
+        );
+        assert.equal(singlePool.totalCount, 0, "connection that failed ROLLBACK must be discarded");
+        await checkoutSucceeds();
+
+        // Snapshot guarantees are unchanged: the runner opens REPEATABLE READ, READ ONLY transactions.
+        const settings = await runSingle(
+          (tx) =>
+            tx.execute(
+              sql`select current_setting('transaction_isolation') as iso, current_setting('transaction_read_only') as ro`,
+            ),
+          snapshot,
+        );
+        assert.equal(settings.rows[0].iso, "repeatable read");
+        assert.equal(settings.rows[0].ro, "on");
+        await assert.rejects(
+          runSingle((tx) => tx.execute(sql`create temporary table ihsan_write_probe (id int)`), snapshot),
+          causedBy(/read-only transaction/),
+        );
+        assert.equal(singlePool.idleCount, 1);
+      } finally {
+        await singlePool.end();
+      }
+
+      // The shared pool is not exhausted by the app's own transactions after the suite.
+      const sharedCheck = await Promise.race([
+        pool.connect().then((c) => (c.release(), "ok")),
+        new Promise((resolve) => setTimeout(() => resolve("timeout"), 3000)),
+      ]);
+      assert.equal(sharedCheck, "ok");
+      assert.equal(pool.waitingCount, 0);
     });
   } finally {
     server.close();

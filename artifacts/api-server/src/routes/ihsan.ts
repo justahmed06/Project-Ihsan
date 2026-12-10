@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
 import {
   db,
+  runInTransaction,
   usersTable,
   invitationCodesTable,
   qariStudentLinksTable,
@@ -305,7 +306,7 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
         const hafizId = req.ihsanUser!.id;
         const code = parsed.data.code;
 
-        const outcome = await db.transaction(async (tx) => {
+        const outcome = await runInTransaction(async (tx) => {
           // 1. Enforce strictly one active Qari per Hafiz
           const [existingActive] = await tx
             .select()
@@ -726,7 +727,7 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
         // "latest completed" reads could be returned in both lists. REPEATABLE READ fixes the
         // snapshot at the transaction's first statement; a READ ONLY transaction cannot fail
         // with a serialization error, so no retry is needed.
-        const students = await db.transaction(
+        const students = await runInTransaction(
           async (tx) => {
             const links = await tx
               .select({
@@ -964,7 +965,7 @@ export function createIhsanRouter(options: IhsanRouterOptions = {}): IRouter {
           return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid assignment" });
         }
 
-        const created = await db.transaction(async (tx) => {
+        const created = await runInTransaction(async (tx) => {
           await tx
             .update(revisionAssignmentsTable)
             .set({ isActive: false })

@@ -19,4 +19,54 @@ export const pool = new Pool({
 });
 export const db = drizzle(pool, { schema });
 
+type TransactionCallback = Parameters<typeof db.transaction>[0];
+export type Transaction = Parameters<TransactionCallback>[0];
+export type TransactionConfig = Parameters<typeof db.transaction>[1];
+
+/**
+ * Builds a transaction runner that owns the whole connection lifecycle: check out, BEGIN,
+ * COMMIT or ROLLBACK, release.
+ *
+ * drizzle-orm's pool transaction (node-postgres adapter, 0.45) sends BEGIN before entering the
+ * try/finally that releases the client, so a failed BEGIN leaves that connection checked out for
+ * good. Here the release is in a finally around everything that follows the checkout.
+ *
+ * The connection goes back to the pool for reuse only when the transaction ended cleanly: it
+ * committed, or the callback threw and ROLLBACK succeeded (drizzle then rethrows the callback's own
+ * error). After a failed BEGIN, COMMIT or ROLLBACK the connection's state is unknown, so it is
+ * destroyed and the pool opens a new one when needed.
+ */
+export function createTransactionRunner(targetPool: pg.Pool) {
+  return async function runInTransaction<T>(
+    fn: (tx: Transaction) => Promise<T>,
+    config?: TransactionConfig,
+  ): Promise<T> {
+    const client = await targetPool.connect();
+    let discard = true;
+    let callbackFailed = false;
+    let callbackError: unknown;
+    try {
+      const result = await drizzle(client, { schema }).transaction(async (tx) => {
+        try {
+          return await fn(tx);
+        } catch (err) {
+          callbackFailed = true;
+          callbackError = err;
+          throw err;
+        }
+      }, config);
+      discard = false;
+      return result;
+    } catch (err) {
+      discard = !(callbackFailed && err === callbackError);
+      throw err;
+    } finally {
+      client.release(discard);
+    }
+  };
+}
+
+/** Use instead of `db.transaction` so a connection is never left checked out. */
+export const runInTransaction = createTransactionRunner(pool);
+
 export * from "./schema";
